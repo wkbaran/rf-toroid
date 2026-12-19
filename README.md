@@ -32,4 +32,4 @@ The first deploy waits for certificate validation and CloudFront, which takes ab
 
 ## Test hook
 
-`?warm=SECONDS&touch=1&fill=N` runs the simulation ahead before the first frame. It's for headless screenshots, which only render a frame or two.
+`?warm=SECONDS&touch=1&fill=N&pres=P` runs the simulation ahead before the first frame (for headless screenshots). `?stats=SECONDS` simulates that long and logs ring, gap and filament durations to the console. `?prof=1` logs GPU time per render pass; `?scale=S` pins the render scale.

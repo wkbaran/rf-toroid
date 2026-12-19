@@ -846,7 +846,7 @@ function measureFit() {
     /* wide screens: drop the flask a little and move it left, toward the space beside the panel */
     const jar = 1 / (5.6 * TAN17);                       // flask radius in lens units (half-heights)
     const room = W / H - 1.25 * jar - 16 / (H / 2);      // how far left before the coil reaches the edge
-    frameFit.want = { tan: TAN17, lx: -Math.max(0, Math.min(0.64 * jar, room)), ly: -0.1 - 0.36 * jar };
+    frameFit.want = { tan: TAN17, lx: -Math.max(0, Math.min(0.64 * jar, room)), ly: -0.1 - 0.18 * jar };
     if (!frameFit.ready) { Object.assign(frameFit, frameFit.want); frameFit.ready = true; }
     return;
   }

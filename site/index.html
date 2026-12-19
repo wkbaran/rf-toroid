@@ -22,6 +22,8 @@ h1{font-size:clamp(26px,4vw,40px);line-height:1.05;margin:0;font-weight:800;lett
 header p{margin:6px 0 0;color:var(--dim);font-size:15px}
 #status{position:fixed;left:20px;bottom:18px;display:flex;gap:8px;flex-wrap:wrap;pointer-events:none}
 .chip.warn{color:#ffd9a8;border-color:rgba(255,170,90,.45)}
+.chip.ok b{color:#8ff0b4}
+.chip.warn b{color:#ffb070}
 .chip{background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:5px 12px;font-size:14px;color:var(--dim);backdrop-filter:blur(8px)}
 .chip b{color:var(--ink);font-weight:600}
 #mode b{color:var(--acc)}
@@ -63,7 +65,8 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-of
   <span class="chip" id="mode">Mode <b>—</b></span>
   <span class="chip">Forward power <b id="pw">—</b></span>
   <span class="chip"><b id="fps">—</b> fps</span>
-  <span class="chip warn" id="sw" hidden>No GPU: the browser is drawing this in software. Turn on <b>graphics acceleration</b> in the browser's settings.</span>
+  <span class="chip" id="gpu" title="">GPU <b>—</b></span>
+  <span class="chip warn" id="sw" hidden>Drawing in software. Turn on <b>graphics acceleration</b> in the browser's settings.</span>
 </div>
 <aside>
   <h2>Discharge</h2>
@@ -460,7 +463,17 @@ const floatOK = !!gl.getExtension('EXT_color_buffer_float');
 const glInfo = gl.getExtension('WEBGL_debug_renderer_info');
 const RENDERER = glInfo ? String(gl.getParameter(glInfo.UNMASKED_RENDERER_WEBGL)) : '';
 const SOFTWARE = /SwiftShader|Basic Render|llvmpipe|softpipe|Software/i.test(RENDERER);
-if (SOFTWARE) $('sw').hidden = false;
+{
+  // "ANGLE (NVIDIA, NVIDIA GeForce RTX 3090 (0x00002204) Direct3D11 vs_5_0 ps_5_0, D3D11)" -> "NVIDIA GeForce RTX 3090"
+  const m = /^ANGLE \([^,]*,\s*([^,]+?)(?:\s*\(0x[0-9a-f]+\))?(?:\s+Direct3D.*|\s+OpenGL.*|\s+Vulkan.*|\s+Metal.*)?,/i.exec(RENDERER);
+  const name = SOFTWARE ? 'Software' : (m ? m[1] : RENDERER || 'Hardware').replace(/\s+/g, ' ').trim();
+  const chip = $('gpu');
+  chip.className = 'chip ' + (SOFTWARE ? 'warn' : 'ok');
+  chip.innerHTML = (SOFTWARE ? 'Renderer ' : 'GPU ') + '<b></b>';
+  chip.querySelector('b').textContent = name;
+  chip.title = RENDERER || 'Renderer name not available';
+  if (SOFTWARE) $('sw').hidden = false;
+}
 gl.getExtension('OES_texture_float_linear');
 
 /* ---------------- GL plumbing ---------------- */

@@ -21,6 +21,7 @@ header{position:fixed;left:20px;top:16px;pointer-events:none;max-width:min(520px
 h1{font-size:clamp(26px,4vw,40px);line-height:1.05;margin:0;font-weight:800;letter-spacing:-.01em}
 header p{margin:6px 0 0;color:var(--dim);font-size:15px}
 #status{position:fixed;left:20px;bottom:18px;display:flex;gap:8px;flex-wrap:wrap;pointer-events:none}
+.chip.warn{color:#ffd9a8;border-color:rgba(255,170,90,.45)}
 .chip{background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:5px 12px;font-size:14px;color:var(--dim);backdrop-filter:blur(8px)}
 .chip b{color:var(--ink);font-weight:600}
 #mode b{color:var(--acc)}
@@ -62,6 +63,7 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-of
   <span class="chip" id="mode">Mode <b>—</b></span>
   <span class="chip">Forward power <b id="pw">—</b></span>
   <span class="chip"><b id="fps">—</b> fps</span>
+  <span class="chip warn" id="sw" hidden>No GPU: the browser is drawing this in software. Turn on <b>graphics acceleration</b> in the browser's settings.</span>
 </div>
 <aside>
   <h2>Discharge</h2>
@@ -454,6 +456,11 @@ const $ = id => document.getElementById(id);
 if (!gl) { $('err').style.display = 'grid'; }
 else {
 const floatOK = !!gl.getExtension('EXT_color_buffer_float');
+/* a software rasteriser (GPU acceleration off or blocklisted) is ~50x slower: say so, and start small */
+const glInfo = gl.getExtension('WEBGL_debug_renderer_info');
+const RENDERER = glInfo ? String(gl.getParameter(glInfo.UNMASKED_RENDERER_WEBGL)) : '';
+const SOFTWARE = /SwiftShader|Basic Render|llvmpipe|softpipe|Software/i.test(RENDERER);
+if (SOFTWARE) $('sw').hidden = false;
 gl.getExtension('OES_texture_float_linear');
 
 /* ---------------- GL plumbing ---------------- */
@@ -498,7 +505,9 @@ function target(w, h) {
 }
 function drop(t) { if (t) { gl.deleteTexture(t.tex); gl.deleteFramebuffer(t.fb); } }
 
-let T = null, scale = 1, W = 0, H = 0;
+const FIXSCALE = +new URLSearchParams(location.search).get('scale') || 0;
+let T = null, scale = FIXSCALE || (SOFTWARE ? 0.4 : 1), W = 0, H = 0;
+const MINSCALE = SOFTWARE ? 0.25 : 0.5;
 function resize() {
   const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
   const w = Math.max(64, Math.round(innerWidth * dpr * scale)), h = Math.max(64, Math.round(innerHeight * dpr * scale));
@@ -914,18 +923,44 @@ function drawSpectrum(lines, bright) {
 
 /* ---------------- frame ---------------- */
 let last = performance.now(), frameNo = 0, camMoved = 0, ftAvg = 16, fpsShown = 0, fpsT = 0, ping = false;
+const PROF = new URLSearchParams(location.search).has('prof');
+const tq = PROF && gl.getExtension('EXT_disjoint_timer_query_webgl2');
+const prof = { open: [], sums: {}, n: 0, t0: performance.now(), frames: 0 };
+function mark(name) {
+  if (!tq) return;
+  if (prof.cur) gl.endQuery(tq.TIME_ELAPSED_EXT);
+  prof.cur = null;
+  if (!name) return;
+  const q = gl.createQuery(); gl.beginQuery(tq.TIME_ELAPSED_EXT, q); prof.cur = q; prof.open.push([name, q]);
+}
+function profPoll() {
+  if (!PROF) return;
+  prof.frames++;
+  prof.open = prof.open.filter(([name, q]) => {
+    if (!gl.getQueryParameter(q, gl.QUERY_RESULT_AVAILABLE)) return true;
+    if (!gl.getParameter(tq.GPU_DISJOINT_EXT)) prof.sums[name] = (prof.sums[name] || 0) + gl.getQueryParameter(q, gl.QUERY_RESULT) / 1e6;
+    if (name === 'scene') prof.n++;
+    gl.deleteQuery(q); return false;
+  });
+  const now = performance.now();
+  if (now - prof.t0 > 2000 && prof.n) {
+    const parts = Object.entries(prof.sums).map(([k, v]) => k + '=' + (v / prof.n).toFixed(2) + 'ms').join(' ');
+    console.log(`PROF fps=${(prof.frames * 1000 / (now - prof.t0)).toFixed(1)} res=${W}x${H} scale=${scale.toFixed(2)} ${parts}`);
+    prof.sums = {}; prof.n = 0; prof.frames = 0; prof.t0 = now;
+  }
+}
 function setU(prog, name, fn, ...v) { const l = prog.u[name]; if (l != null) gl[fn](l, ...v); }
 function bindTex(prog, name, unit, tex) { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, tex); setU(prog, name, 'uniform1i', unit); }
 
 function frame(now) {
-  const dt = clamp((now - last) / 1000, 0, 0.05);
+  const raw = Math.max(0, now - last), dt = clamp(raw / 1000, 0, 0.05);
   last = now;
-  ftAvg += (dt * 1000 - ftAvg) * 0.05;
+  ftAvg += (Math.min(raw, 1000) - ftAvg) * 0.05;
   fpsT += dt;
   if (fpsT > 0.5) { fpsT = 0; fpsShown = Math.round(1000 / ftAvg); $('fps').textContent = fpsShown; }
   // adaptive resolution
-  if (frameNo > 30 && frameNo % 30 === 0) {
-    if (ftAvg > 24 && scale > 0.5) { scale = Math.max(0.5, scale - 0.08); resize(); }
+  if (frameNo > 30 && frameNo % 30 === 0 && !FIXSCALE) {
+    if (ftAvg > 24 && scale > MINSCALE) { scale = Math.max(MINSCALE, scale - 0.08); resize(); }
     else if (ftAvg < 13 && scale < 1) { scale = Math.min(1, scale + 0.05); resize(); }
   }
   if (ui.orbit && !drag) ui.yaw += dt * 0.06;
@@ -949,6 +984,7 @@ function frame(now) {
 
   const C = camera();
   const sc = P.scene;
+  mark('scene');
   gl.useProgram(sc.p);
   gl.bindFramebuffer(gl.FRAMEBUFFER, T.cur.fb);
   gl.viewport(0, 0, W, H);
@@ -996,6 +1032,7 @@ function frame(now) {
   setU(sc, 'uTouch', 'uniform4f', tp[0], tp[1], tp[2], s.touch);
   gl.drawArrays(gl.TRIANGLES, 0, 3);
 
+  mark('post');
   // persistence: a camera-like exposure smear, which also averages away the march's jitter
   const src = ping ? T.a : T.b, dst = ping ? T.b : T.a;
   ping = !ping;
@@ -1040,6 +1077,7 @@ function frame(now) {
   setU(P.final, 'uRes', 'uniform2f', cv.width, cv.height);
   gl.drawArrays(gl.TRIANGLES, 0, 3);
 
+  mark(null); profPoll();
   $('mode').innerHTML = 'Mode <b>' + (s.st === FIL ? 'Filaments' : s.st === GAP ? 'Quenched' : s.touch > 0.3 ? 'Locked toroid' : 'Toroid') + '</b>';
   $('pw').textContent = Math.round(120 * s.P) + ' W';
   if (frameNo % 2 === 0) drawSpectrum(SC.lines, s.ringVis + 0.35 * sheet + 0.6 * s.filVis);

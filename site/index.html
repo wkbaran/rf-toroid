@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>RF plasma toroid</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Ccircle cx=%2716%27 cy=%2716%27 r=%2715%27 fill=%27%23050a10%27/%3E%3Cellipse cx=%2716%27 cy=%2716%27 rx=%2710%27 ry=%275%27 fill=%27none%27 stroke=%27%237fe8ff%27 stroke-width=%273%27 transform=%27rotate(-25 16 16)%27/%3E%3C/svg%3E">
 <meta property="og:title" content="RF plasma toroid">
@@ -29,7 +29,7 @@ header p{margin:6px 0 0;color:var(--dim);font-size:15px}
 .chip{background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:5px 12px;font-size:14px;color:var(--dim);backdrop-filter:blur(8px)}
 .chip b{color:var(--ink);font-weight:600}
 #mode b{color:var(--acc)}
-aside{position:fixed;right:16px;top:16px;width:290px;background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:16px 16px 12px;backdrop-filter:blur(10px)}
+aside{position:fixed;right:16px;top:16px;width:290px;display:flex;flex-direction:column;background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:16px 16px 12px;backdrop-filter:blur(10px)}
 aside h2{font-size:15px;margin:0 0 10px;font-weight:600;color:var(--dim)}
 label.row{display:block;margin:0 0 12px;font-size:14px}
 label.row span{display:flex;justify-content:space-between;margin-bottom:4px}
@@ -46,14 +46,33 @@ input[type=range]{width:100%;height:28px;accent-color:var(--acc);background:none
 .btns button[aria-pressed=true]{border-color:var(--acc);color:var(--acc)}
 button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 .hint{font-size:13px;color:var(--dim);margin:12px 0 0;line-height:1.4}
+#ctl summary{display:none}
+#specBox{order:2}
 #err{position:fixed;inset:0;display:none;place-items:center;text-align:center;padding:24px;color:var(--dim)}
-@media(max-width:700px){
-  aside{left:10px;right:10px;top:auto;bottom:10px;width:auto;padding:12px}
+/* compact: phones and short windows. Controls fold away; the spectrum becomes a slim strip */
+@media(max-width:700px),(max-height:520px){
+  aside{padding:8px 12px;max-height:calc(100% - 20px);overflow:auto;overscroll-behavior:contain}
   aside h2,.hint,.spec-cap{display:none}
-  #spec{height:56px;margin-top:8px}
+  #ctl summary{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:40px;cursor:pointer;list-style:none;font-weight:600;font-size:15px}
+  #ctl summary::-webkit-details-marker{display:none}
+  #ctl summary::after{content:"";width:8px;height:8px;border:solid var(--dim);border-width:0 2px 2px 0;transform:rotate(-135deg);margin:4px 4px 0 auto;transition:transform .2s}
+  #ctl[open] summary::after{transform:rotate(45deg);margin-top:-4px}
+  #sumTxt{color:var(--acc);font-weight:600;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #ctl[open] summary{margin-bottom:8px}
+  #spec{height:34px;margin-top:4px;background:none}
   label.row{margin-bottom:6px}
-  #status{bottom:auto;top:96px;left:20px}
+  #status{bottom:auto;top:62px;left:16px}
+  #status .chip{font-size:13px;padding:3px 10px}
+  header{left:16px;top:12px}
   header p{display:none}
+}
+@media(max-width:700px){
+  aside{left:0;right:0;bottom:0;top:auto;width:auto;border-radius:16px 16px 0 0;border-bottom:0;padding-bottom:max(8px,env(safe-area-inset-bottom));max-height:70%}
+}
+@media(min-width:701px) and (max-height:520px){
+  aside{right:10px;top:10px;width:270px}
+  #ctl summary::after{transform:rotate(45deg);margin-top:-4px}
+  #ctl[open] summary::after{transform:rotate(-135deg);margin-top:4px}
 }
 </style>
 </head>
@@ -74,7 +93,9 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-of
     <span class="chip"><b id="fps">—</b> fps</span>
   </div>
 </div>
-<aside>
+<aside id="panel">
+  <details id="ctl" open>
+  <summary><span>Controls</span><span id="sumTxt"></span></summary>
   <h2>Discharge</h2>
   <label class="row"><span>RF power <output id="powerOut"></output></span>
     <input type="range" id="power" min="0.3" max="2" step="0.01" value="1"></label>
@@ -92,9 +113,12 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-of
     <button id="strike">Re-strike</button>
     <button id="sound" aria-pressed="false">Sound</button>
   </div>
-  <canvas id="spec" aria-label="Live emission spectrum"></canvas>
-  <p class="spec-cap" id="specCap">Emission spectrum, 380–750 nm</p>
   <p class="hint">Drag to look around, scroll to zoom. Hold the glass to ground it: the ring locks in. Knock the flask to throw copper powder into the plasma.</p>
+  </details>
+  <div id="specBox">
+    <canvas id="spec" aria-label="Live emission spectrum"></canvas>
+    <p class="spec-cap" id="specCap">Emission spectrum, 380–750 nm</p>
+  </div>
 </aside>
 <div id="err"><p>This simulation needs WebGL 2, which this browser or device doesn't provide.</p></div>
 
@@ -812,12 +836,13 @@ function buildFilaments() {
 
 /* ---------------- camera and input ---------------- */
 function camera() {
-  const tgt = [0, -0.32, 0], cp = Math.cos(ui.pitch);
+  const asp = cv.clientWidth / Math.max(1, cv.clientHeight), tall = asp < 0.9;
+  const tgt = [0, tall ? -0.66 : -0.32, 0], cp = Math.cos(ui.pitch);
   const pos = [tgt[0] + ui.dist * cp * Math.sin(ui.yaw), tgt[1] + ui.dist * Math.sin(ui.pitch), tgt[2] + ui.dist * cp * Math.cos(ui.yaw)];
   const f = [tgt[0] - pos[0], tgt[1] - pos[1], tgt[2] - pos[2]], fl = Math.hypot(...f); f.forEach((x, i) => f[i] = x / fl);
   let r = [f[2], 0, -f[0]]; const rl = Math.hypot(...r); r = r.map(x => -x / rl);
   const u = [r[1] * f[2] - r[2] * f[1], r[2] * f[0] - r[0] * f[2], r[0] * f[1] - r[1] * f[0]];
-  return { pos, rot: new Float32Array([...r, ...u, ...f]), tan: Math.tan(17 * Math.PI / 180) };
+  return { pos, rot: new Float32Array([...r, ...u, ...f]), tan: Math.max(Math.tan(17 * Math.PI / 180), tall ? 0.25 / asp : 0) };
 }
 function pickGlass(cx, cy) {
   const C = camera(), rect = cv.getBoundingClientRect();
@@ -860,7 +885,12 @@ function syncUI() {
   $('orbit').setAttribute('aria-pressed', String(ui.orbit));
   document.documentElement.style.setProperty('--acc', FILLS[ui.fill].acc);
   $('knock').disabled = !FILLS[ui.fill].knock;
+  $('sumTxt').textContent = `${FILLS[ui.fill].name} · ${Math.round(120 * ui.power)} W`;
 }
+/* compact layout folds the controls away; wide screens always show them */
+const COMPACT = matchMedia('(max-width:700px),(max-height:520px)');
+const syncLayout = () => { $('ctl').open = !COMPACT.matches; };
+COMPACT.addEventListener('change', syncLayout); syncLayout();
 $('power').addEventListener('input', e => { ui.power = +e.target.value; syncUI(); });
 $('pres').addEventListener('input', e => { ui.pres = +e.target.value; syncUI(); });
 document.querySelectorAll('[data-fill]').forEach(b => b.addEventListener('click', () => { ui.fill = +b.dataset.fill; s.cu = FILLS[ui.fill].cuBase; s.sparks = []; enter(GAP); s.stEnd = s.t + 0.5; s.gapAt = -9; syncUI(); }));
@@ -950,9 +980,16 @@ function drawSpectrum(lines, bright) {
   if (spec.width !== Math.round(w * dpr)) { spec.width = Math.round(w * dpr); spec.height = Math.round(h * dpr); }
   sctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   sctx.clearRect(0, 0, w, h);
-  const x = nm => 6 + (nm - 380) / 370 * (w - 12), base = h - 16;
-  sctx.font = '11px Manrope, sans-serif'; sctx.fillStyle = 'rgba(200,215,230,.45)'; sctx.textAlign = 'center';
-  for (const nm of [400, 500, 600, 700]) { sctx.fillText(nm, x(nm), h - 3); sctx.fillRect(x(nm), base, 1, 3); }
+  /* a slim strip is drawn the way a spectroscope shows it: bright lines on dark, brightness for strength */
+  const strip = h < 50, x = nm => 6 + (nm - 380) / 370 * (w - 12), base = strip ? h - 2 : h - 16, top0 = strip ? 13 : 16;
+  sctx.font = (strip ? '10px' : '11px') + ' Manrope, sans-serif'; sctx.fillStyle = 'rgba(200,215,230,.45)'; sctx.textAlign = 'center';
+  if (strip) {
+    for (let nm = 380; nm < 750; nm += 5) {
+      const c = wl2rgb(nm + 2.5);
+      sctx.fillStyle = `rgba(${c.map(q => Math.round(255 * Math.pow(q, 1 / 2.2))).join(',')},.13)`;
+      sctx.fillRect(x(nm), top0, x(nm + 5) - x(nm) + 0.5, base - top0);
+    }
+  } else for (const nm of [400, 500, 600, 700]) { sctx.fillText(nm, x(nm), h - 3); sctx.fillRect(x(nm), base, 1, 3); }
   const merged = new Map();
   for (const [nm, st] of lines) merged.set(nm, (merged.get(nm) || 0) + st);
   for (const k of specLevels.keys()) if (!merged.has(k)) merged.set(k, 0);
@@ -965,14 +1002,23 @@ function drawSpectrum(lines, bright) {
     specLevels.set(nm, v);
     if (v < 0.01) continue;
     const c = wl2rgb(nm).map(q => Math.round(255 * Math.pow(q, 1 / 2.2)));
-    const col = `rgb(${c[0]},${c[1]},${c[2]})`, top = base - v / peak * (base - 16);
+    const col = `rgb(${c[0]},${c[1]},${c[2]})`;
+    if (strip) {
+      sctx.globalAlpha = clamp(0.15 + 0.85 * Math.sqrt(v / peak), 0, 1);
+      sctx.shadowColor = col; sctx.shadowBlur = 6; sctx.fillStyle = col;
+      sctx.fillRect(x(nm) - 1, top0, 2, base - top0);
+      sctx.shadowBlur = 0; sctx.globalAlpha = 1;
+      labels.push([v, nm, top0 + 2]);
+      continue;
+    }
+    const top = base - v / peak * (base - 16);
     sctx.shadowColor = col; sctx.shadowBlur = 8; sctx.fillStyle = col;
     sctx.fillRect(x(nm) - 1, top, 2.2, base - top);
     sctx.shadowBlur = 0;
     labels.push([v, nm, top]);
   }
   sctx.fillStyle = 'rgba(230,238,245,.8)';
-  labels.sort((a, b) => b[0] - a[0]).filter((l, i, all) => all.slice(0, i).every(m => Math.abs(m[1] - l[1]) > 22)).slice(0, 4)
+  labels.sort((a, b) => b[0] - a[0]).filter((l, i, all) => all.slice(0, i).every(m => Math.abs(m[1] - l[1]) > (strip ? 30 : 22))).slice(0, strip ? 5 : 4)
     .forEach(([, nm, top]) => sctx.fillText(nm, x(nm), Math.max(11, top - 3)));
 }
 

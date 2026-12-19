@@ -13,6 +13,7 @@ The whole thing is one file, `site/index.html`, with no build step. Open it in a
 - Low gas pressure with xenon brings out the emerald "aurora" along the glass and pearl-necklace filaments.
 - **Knock flask** throws copper powder into the plasma (Cu lines at 407, 465, 515, 658 nm), and sparks ride the ring.
 - The side panel shows the live emission spectrum.
+- On phones and short windows the controls fold into a bar (tap **Controls** to open them), and the spectrum becomes a slim spectroscope strip. Brightness shows each line's strength. On tall screens the camera widens so the whole flask fits.
 
 Line wavelengths are real; their relative strengths and the XeF band's shape are approximations.
 

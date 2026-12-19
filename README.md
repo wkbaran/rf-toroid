@@ -1,8 +1,25 @@
+<div align="center">
+
 # RF plasma toroid
 
-A real-time WebGL2 simulation of an RF plasma toroid: a ring of plasma induced in a 1 L glass flask by a 13.56 MHz work coil. The ring tumbles, changes shape, pops out and re-strikes, and collapses into beaded filaments. You can knock copper powder into it and watch the spectrum change.
+**A ring of plasma in a glass flask, simulated in your browser.**
 
-The whole thing is one file, `site/index.html`, with no build step. Open it in any browser that supports WebGL2.
+A real-time WebGL2 simulation of an RF plasma toroid: a ring of plasma induced in a 1 L flask by a 13.56 MHz work coil.
+The ring tumbles, changes shape, pops out and re-strikes, and collapses into beaded filaments.
+Knock copper powder into it and watch the colour and the emission spectrum change. The behaviour and colours are based on footage of real toroids.
+
+![WebGL2](https://img.shields.io/badge/WebGL-2-990000?logo=webgl&logoColor=white)
+![One file, no build](https://img.shields.io/badge/one%20file-no%20build-4cf0b0)
+![Spectral colour](https://img.shields.io/badge/colour-real%20emission%20lines-7fa8ff)
+![AWS](https://img.shields.io/badge/AWS-S3%20%C2%B7%20CloudFront-FF9900?logo=amazonwebservices&logoColor=white)
+
+[**Live demo**](https://toroid.billbaran.us) · [Controls](#controls) · [Deploying](#deploying) · [Test hooks](#test-hooks)
+
+<img src="docs/images/desktop.png" alt="The simulation on a desktop: a glowing white-blue plasma ring with a fainter ghost ring inside a glass flask on a work coil, with the control panel on the right showing RF power, gas pressure, the Xenon + Cu fill, and a live emission spectrum with lines labelled 428, 515, 578 and 658 nm" width="900">
+
+</div>
+
+The whole thing is one file, `site/index.html`, with no build step. Open it in any browser that supports WebGL2. It runs best with graphics acceleration turned on; the page warns you when the browser is drawing in software.
 
 ## Controls
 
@@ -31,6 +48,6 @@ Hosting is a private S3 bucket behind CloudFront, with an ACM certificate and a 
 
 The first deploy waits for certificate validation and CloudFront, which takes about 5–15 minutes. A site-only deploy syncs `site/` and invalidates `/*`.
 
-## Test hook
+## Test hooks
 
 `?warm=SECONDS&touch=1&fill=N&pres=P` runs the simulation ahead before the first frame (for headless screenshots). `?stats=SECONDS` simulates that long and logs ring, gap and filament durations to the console. `?prof=1` logs GPU time per render pass; `?scale=S` pins the render scale.

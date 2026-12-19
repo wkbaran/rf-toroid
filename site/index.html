@@ -1,0 +1,1053 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RF plasma toroid</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Ccircle cx=%2716%27 cy=%2716%27 r=%2715%27 fill=%27%23050a10%27/%3E%3Cellipse cx=%2716%27 cy=%2716%27 rx=%2710%27 ry=%275%27 fill=%27none%27 stroke=%27%237fe8ff%27 stroke-width=%273%27 transform=%27rotate(-25 16 16)%27/%3E%3C/svg%3E">
+<meta property="og:title" content="RF plasma toroid">
+<meta name="description" content="A realistic real-time simulation of an RF plasma toroid: a glowing ring of plasma that tumbles, changes shape and re-strikes inside a glass flask sitting in a copper induction coil. Drag to orbit the camera, hold the glass to lock the ring, and adjust power, gas pressure and fill gas. Dark, photographic WebGL rendering with bloom, glass reflections and copper lit by the glow; also known as an induction plasma ring or plasma donut.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#05060a;--ink:#e3ebf2;--dim:#8a97a6;--panel:rgba(10,13,19,.78);--line:rgba(160,190,220,.14);--acc:#4cf0b0}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Manrope,system-ui,sans-serif;overflow:hidden}
+#c{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab}
+#c.dragging{cursor:grabbing}
+header{position:fixed;left:20px;top:16px;pointer-events:none;max-width:min(520px,calc(100% - 40px))}
+h1{font-size:clamp(26px,4vw,40px);line-height:1.05;margin:0;font-weight:800;letter-spacing:-.01em}
+header p{margin:6px 0 0;color:var(--dim);font-size:15px}
+#status{position:fixed;left:20px;bottom:18px;display:flex;gap:8px;flex-wrap:wrap;pointer-events:none}
+.chip{background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:5px 12px;font-size:14px;color:var(--dim);backdrop-filter:blur(8px)}
+.chip b{color:var(--ink);font-weight:600}
+#mode b{color:var(--acc)}
+aside{position:fixed;right:16px;top:16px;width:290px;background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:16px 16px 12px;backdrop-filter:blur(10px)}
+aside h2{font-size:15px;margin:0 0 10px;font-weight:600;color:var(--dim)}
+label.row{display:block;margin:0 0 12px;font-size:14px}
+label.row span{display:flex;justify-content:space-between;margin-bottom:4px}
+label.row output{color:var(--ink);font-weight:600}
+input[type=range]{width:100%;height:28px;accent-color:var(--acc);background:none}
+.seg{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;margin:0 0 12px;background:rgba(255,255,255,.04);padding:4px;border-radius:12px}
+.seg button,.btns button{font:600 14px Manrope,sans-serif;color:var(--ink);background:none;border:0;border-radius:9px;min-height:40px;cursor:pointer}
+.seg button[aria-pressed=true]{background:rgba(255,255,255,.12);color:var(--acc)}
+.btns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.btns button:disabled{opacity:.4;cursor:default}
+#spec{display:block;width:100%;height:96px;margin-top:12px;border-radius:10px;background:rgba(0,0,0,.35)}
+.spec-cap{font-size:13px;color:var(--dim);margin:6px 0 0}
+.btns button{background:rgba(255,255,255,.06);border:1px solid var(--line)}
+.btns button[aria-pressed=true]{border-color:var(--acc);color:var(--acc)}
+button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.hint{font-size:13px;color:var(--dim);margin:12px 0 0;line-height:1.4}
+#err{position:fixed;inset:0;display:none;place-items:center;text-align:center;padding:24px;color:var(--dim)}
+@media(max-width:700px){
+  aside{left:10px;right:10px;top:auto;bottom:10px;width:auto;padding:12px}
+  aside h2,.hint,.spec-cap{display:none}
+  #spec{height:56px;margin-top:8px}
+  label.row{margin-bottom:6px}
+  #status{bottom:auto;top:96px;left:20px}
+  header p{display:none}
+}
+</style>
+</head>
+<body>
+<canvas id="c" aria-label="Simulated plasma toroid in a glass flask"></canvas>
+<header>
+  <h1>RF plasma toroid</h1>
+  <p>A ring of plasma induced in a 1 L flask by a 13.56 MHz work coil. Simulated, based on footage of real toroids.</p>
+</header>
+<div id="status">
+  <span class="chip" id="mode">Mode <b>—</b></span>
+  <span class="chip">Forward power <b id="pw">—</b></span>
+  <span class="chip"><b id="fps">—</b> fps</span>
+</div>
+<aside>
+  <h2>Discharge</h2>
+  <label class="row"><span>RF power <output id="powerOut"></output></span>
+    <input type="range" id="power" min="0.3" max="2" step="0.01" value="1"></label>
+  <label class="row"><span>Gas pressure <output id="presOut"></output></span>
+    <input type="range" id="pres" min="0" max="1" step="0.01" value="0.45"></label>
+  <div class="seg" role="group" aria-label="Fill gas">
+    <button id="fill-xe" data-fill="0" aria-pressed="true">Xenon</button>
+    <button id="fill-xc" data-fill="1" aria-pressed="false">Xenon + Cu</button>
+    <button id="fill-ar" data-fill="2" aria-pressed="false">Argon</button>
+    <button id="fill-ne" data-fill="3" aria-pressed="false">Neon</button>
+  </div>
+  <div class="btns">
+    <button id="orbit" aria-pressed="true">Orbit</button>
+    <button id="knock">Knock flask</button>
+    <button id="strike">Re-strike</button>
+    <button id="sound" aria-pressed="false">Sound</button>
+  </div>
+  <canvas id="spec" aria-label="Live emission spectrum"></canvas>
+  <p class="spec-cap" id="specCap">Emission spectrum, 380–750 nm</p>
+  <p class="hint">Drag to look around, scroll to zoom. Hold the glass to ground it: the ring locks in. Knock the flask to throw copper powder into the plasma.</p>
+</aside>
+<div id="err"><p>This simulation needs WebGL 2, which this browser or device doesn't provide.</p></div>
+
+<script id="vs" type="x-shader">#version 300 es
+in vec2 p; out vec2 uv;
+void main(){ uv = p * 0.5 + 0.5; gl_Position = vec4(p, 0.0, 1.0); }
+</script>
+
+<script id="scene" type="x-shader">#version 300 es
+precision highp float;
+in vec2 uv; out vec4 o;
+uniform vec2 uRes; uniform float uTime; uniform float uJit; uniform vec2 uOff;
+uniform vec3 uCam; uniform mat3 uRot; uniform float uTan;
+uniform vec3 uRC, uRU, uRV, uRN; uniform float uRR; uniform vec4 uShape; uniform vec3 uSad;
+uniform float uRingI, uRingW, uHeat, uGas, uSheet, uFilVis;
+uniform vec3 uGasCol, uInnerCol, uCoreCol, uSheetCol, uLightCol, uGlow, uHotCol, uSpkCol;
+uniform vec2 uHot; uniform float uPearl, uAur, uDome; uniform vec3 uAurCol;
+uniform vec4 uSpk[24]; uniform int uNSpk;
+uniform vec4 uFil[60]; uniform vec4 uFilB[6]; uniform int uNFil;
+uniform vec4 uLights[10];
+uniform vec4 uTouch;
+
+const float YB = -0.70;      // discharge sheet height
+const float TABLE = -1.55;
+const float PI = 3.14159265;
+
+float h13(vec3 p){ p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
+float vnoise(vec3 p){
+  vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(mix(h13(i), h13(i + vec3(1,0,0)), f.x), mix(h13(i + vec3(0,1,0)), h13(i + vec3(1,1,0)), f.x), f.y),
+             mix(mix(h13(i + vec3(0,0,1)), h13(i + vec3(1,0,1)), f.x), mix(h13(i + vec3(0,1,1)), h13(i + vec3(1,1,1)), f.x), f.y), f.z);
+}
+float fbm(vec3 p){ float a = 0.5, s = 0.0; for(int i = 0; i < 3; i++){ s += a * vnoise(p); p = p * 2.03 + 17.1; a *= 0.5; } return s; }
+vec2 segDH(vec3 p, vec3 a, vec3 b){ vec3 pa = p - a, ba = b - a; float h = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-6), 0.0, 1.0); return vec2(length(pa - ba * h), h); }
+float segD(vec3 p, vec3 a, vec3 b){ vec3 pa = p - a, ba = b - a; float h = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-6), 0.0, 1.0); return length(pa - ba * h); }
+vec2 sph(vec3 ro, vec3 rd, float r){ float b = dot(ro, rd), c = dot(ro, ro) - r * r, h = b * b - c; if(h < 0.0) return vec2(-1.0); h = sqrt(h); return vec2(-b - h, -b + h); }
+
+/* ---------------- the plasma ---------------- */
+vec3 ringInfo(vec3 p){
+  vec3 q = p - uRC;
+  float x = dot(q, uRU), y = dot(q, uRV), z = dot(q, uRN);
+  float ph = atan(y, x);
+  float r = uRR * (1.0 + uShape.x * cos(2.0 * ph + uShape.z) + uShape.y * cos(3.0 * ph + uShape.w) + 0.035 * cos(5.0 * ph + uSad.z));
+  float h = uSad.x * uRR * cos(2.0 * ph + uSad.y);
+  float rho = length(vec2(x, y)) - r;
+  return vec3(length(vec2(rho, z - h)), rho, ph);
+}
+
+vec3 emission(vec3 p, out float near){
+  vec3 e = vec3(0.0);
+  near = 1.0;
+  if(uRingI > 0.002){
+    vec3 ri = ringInfo(p);
+    float d = ri.x + (vnoise(p * 13.0 + uTime * vec3(0.0, 2.3, 1.1)) - 0.5) * 0.014;
+    near = max(d, 0.0);
+    float w = uRingW, d2 = d * d;
+    // the emission separates across the band: one set of lines on the inner edge, another outside
+    vec3 halo = mix(uGasCol, uInnerCol, smoothstep(0.4 * w, -1.6 * w, ri.y));
+    // and one line burns in a hot spot that wanders around the ring
+    float hot = uHot.y * pow(max(cos(ri.z - uHot.x), 0.0), 28.0);
+    e += uRingI * (exp(-d2 / (0.55 * w * w)) * (uCoreCol + hot * uHotCol * 0.5) * 95.0
+                 + exp(-d2 / (5.0 * w * w)) * (halo * 9.0 + hot * uHotCol * 14.0)
+                 + halo * 0.07 / (1.0 + d2 / 0.02)
+                 + uHeat * vec3(1.0, 0.32, 0.07) * 9.0 * exp(-pow((d - 2.6 * w) / (0.9 * w), 2.0)));
+  }
+  if(uFilVis > 0.002){
+    float best = 1e3, bi = 0.0, bu = 0.0;
+    for(int f = 0; f < 6; f++){
+      if(f >= uNFil) break;
+      vec4 B = uFilB[f];
+      if(length(p - B.xyz) > B.w + 0.2) continue;
+      for(int k = 0; k < 9; k++){
+        vec4 a = uFil[f * 10 + k], b = uFil[f * 10 + k + 1];
+        vec2 dh = segDH(p, a.xyz, b.xyz);
+        if(dh.x < best){ best = dh.x; bi = mix(a.w, b.w, dh.y); bu = float(k) + dh.y; }
+      }
+    }
+    near = min(near, best);
+    float d2 = best * best;
+    float pearl = 1.0 - uPearl + uPearl * 1.6 * pow(0.5 + 0.5 * sin(bu * 18.85 - uTime * 14.0), 3.0);   // "string of pearls"
+    e += uFilVis * bi * (exp(-d2 / 0.00008) * uCoreCol * 38.0 * pearl + exp(-d2 / 0.0012) * uGasCol * 6.0 + uGasCol * 0.12 / (1.0 + d2 / 0.006));
+  }
+  for(int i = 0; i < 24; i++){
+    if(i >= uNSpk) break;
+    vec4 k = uSpk[i];
+    vec3 dv = p - k.xyz; float d2 = dot(dv, dv);
+    e += k.w * uSpkCol * (exp(-d2 / 0.000016) * 650.0 + 1.0 / (1.0 + d2 / 0.0003));
+    near = min(near, max(sqrt(d2) - 0.002, 0.0));
+  }
+  float rr = length(p);
+  // diffuse glow the ring throws onto the dome above it
+  if(uDome > 0.002 && rr > 0.86){
+    float shell = exp(-max(0.975 - rr, 0.0) / 0.015);
+    float up = smoothstep(uRC.y - 0.15, uRC.y + 0.55, p.y);
+    float n = fbm(vec3(p * 2.5 + vec3(0.0, uTime * 0.25, 0.0)));
+    e += uDome * uGasCol * shell * up * smoothstep(0.35, 0.75, n) * 1.4;
+    near = min(near, max(0.975 - rr, 0.0) * 0.8 + 0.008);
+  }
+  // low-pressure xenon: emerald curtains hugging the lower glass
+  if(uAur > 0.002 && rr > 0.78 && p.y < 0.35){
+    float ang = atan(p.z, p.x);
+    float shell = exp(-pow((rr - 0.95) / 0.022, 2.0));
+    float band = smoothstep(YB - 0.05, YB + 0.12, p.y) * smoothstep(0.35, -0.1, p.y);
+    float n = fbm(vec3(ang * 3.2, p.y * 1.3 - uTime * 0.15, uTime * 0.22));
+    float streak = pow(0.5 + 0.5 * sin(ang * 23.0 + 6.0 * n + uTime * 0.6), 3.0);
+    e += uAur * uAurCol * shell * band * (0.05 + 1.6 * pow(n, 3.0) + 1.2 * streak * n * n) * 1.8;
+    near = min(near, abs(rr - 0.945) * 0.7 + 0.008);
+  }
+  float dy = p.y - YB;
+  if(abs(dy) < 0.3){
+    float rx = length(p.xz);
+    float n = fbm(vec3(p.xz * 3.0, uTime * 0.35));
+    float layer = exp(-pow((dy - 0.02 * (n - 0.5)) / 0.032, 2.0));
+    float disk = smoothstep(0.70, 0.42, rx);
+    float rim = exp(-pow((rx - 0.64) / 0.05, 2.0));
+    float rise = dy > 0.0 ? exp(-dy / 0.09) : 0.0;
+    e += uSheet * uSheetCol * (layer * (disk * (0.3 + 1.1 * n) + rim * 1.1) * 7.0 + rise * disk * (0.4 + 0.6 * n) * 0.7);
+    near = min(near, abs(dy) * 0.8 + 0.006);
+  }
+  float rc = length(p - uRC);
+  e += uGasCol * (uGas * 0.018 + uRingI * 0.08 / (1.0 + rc * rc * 14.0));
+  if(uTouch.w > 0.0){ float dt = length(p - uTouch.xyz); e += uTouch.w * uGasCol * 1.2 / (1.0 + dt * dt * 300.0); }
+  return e;
+}
+
+vec3 march(vec3 ro, vec3 rd, float t0, float t1, int steps, float minStep){
+  vec3 acc = vec3(0.0);
+  float t = t0 + uJit * 0.012;
+  for(int i = 0; i < 170; i++){
+    if(i >= steps || t >= t1) break;
+    float near;
+    vec3 e = emission(ro + rd * t, near);
+    float dt = clamp(near * 0.45, minStep, 0.035);
+    acc += e * min(dt, t1 - t);
+    t += dt;
+  }
+  return acc;
+}
+
+/* ---------------- light from the plasma onto the room ---------------- */
+vec3 plasmaLight(vec3 p, vec3 n, vec3 v, float shin, vec3 F0, out vec3 spec){
+  vec3 dif = vec3(0.0); spec = vec3(0.0);
+  for(int i = 0; i < 10; i++){
+    vec4 L4 = uLights[i];
+    if(L4.w <= 0.0) continue;
+    vec3 L = L4.xyz - p; float d2 = dot(L, L); L *= inversesqrt(d2);
+    float ndl = max(dot(n, L), 0.0);
+    float att = L4.w / (d2 + 0.04);
+    dif += ndl * att;
+    vec3 hv = normalize(L + v);
+    vec3 F = F0 + (1.0 - F0) * pow(1.0 - max(dot(hv, v), 0.0), 5.0);
+    spec += F * pow(max(dot(n, hv), 0.0), shin) * (shin + 2.0) / 8.0 * ndl * att;
+  }
+  dif *= uLightCol; spec *= uLightCol;
+  return dif;
+}
+
+/* glow of the whole flask seen in a reflection (cheap stand-in for a reflected march) */
+vec3 glowRefl(vec3 p, vec3 r, float blur){
+  vec2 s = sph(p, r, 1.0);
+  if(s.y <= 0.0) return vec3(0.0);
+  vec3 c = p + r * max(s.x, 0.0);
+  float low = smoothstep(-0.3, -0.85, c.y);        // the sheet sits low in the flask
+  return uGlow * (0.6 + 1.6 * low) * mix(1.0, smoothstep(0.0, 0.6, s.y - max(s.x, 0.0)), blur);
+}
+
+vec3 room(vec3 ro, vec3 rd){
+  float tt = rd.y < 0.0 ? (TABLE - ro.y) / rd.y : 1e9;
+  // wall: inside of a cylinder of radius 9 (always around the camera)
+  float a = dot(rd.xz, rd.xz), b = dot(ro.xz, rd.xz), c = dot(ro.xz, ro.xz) - 81.0;
+  float tw = (-b + sqrt(max(b * b - a * c, 0.0))) / max(a, 1e-5);
+  vec3 col; vec3 sp;
+  if(tt < tw){
+    vec3 p = ro + rd * tt, n = vec3(0.0, 1.0, 0.0), v = -rd;
+    float g = vnoise(vec3(p.x * 1.2, p.z * 22.0, 0.0)) * 0.6 + vnoise(vec3(p.x * 6.0, p.z * 60.0, 3.0)) * 0.4;
+    vec3 alb = mix(vec3(0.045, 0.03, 0.02), vec3(0.11, 0.072, 0.045), g);
+    col = alb * plasmaLight(p, n, v, 60.0, vec3(0.04), sp) + sp * 0.5;
+    col += glowRefl(p, reflect(rd, n), 1.0) * 0.05;               // soft sheen of the glow on the varnish
+    col *= exp(-0.03 * tt * tt);
+  } else {
+    vec3 p = ro + rd * tw, n = -normalize(vec3(p.x, 0.0, p.z));
+    float ang = atan(p.z, p.x);
+    vec2 cell = vec2(ang * 36.0 / PI, (p.y - TABLE) * 3.4);
+    vec2 f = fract(cell);
+    float frame = step(0.07, f.x) * step(f.x, 0.93) * step(0.08, f.y) * step(f.y, 0.92);
+    float label = step(0.33, f.x) * step(f.x, 0.67) * step(0.58, f.y) * step(f.y, 0.78);
+    vec3 alb = mix(vec3(0.01), vec3(0.035, 0.038, 0.042), frame) + label * 0.12;
+    col = alb * plasmaLight(p, n, -rd, 8.0, vec3(0.04), sp) * 6.0 + vec3(0.0015, 0.0018, 0.0024);
+  }
+  return col;
+}
+
+/* ---------------- coil and stand ---------------- */
+float sdTorus(vec3 p, float R, float r){ return length(vec2(length(p.xz) - R, p.y)) - r; }
+vec2 map(vec3 p){
+  float d = 1e9, m = 0.0;
+  for(int i = 0; i < 3; i++){
+    float y = -0.52 - 0.13 * float(i);
+    float t = sdTorus(p - vec3(0.0, y, 0.0), 0.97, 0.042);
+    if(t < d){ d = t; m = 1.0; }
+  }
+  float l = min(segD(p, vec3(0.95, -0.52, 0.12), vec3(4.0, -0.50, 0.5)), segD(p, vec3(0.95, -0.78, 0.12), vec3(4.0, -0.80, 0.5))) - 0.042;
+  if(l < d){ d = l; m = 1.0; }
+  float rub = sdTorus(p - vec3(0.0, -0.965, 0.0), 0.40, 0.04);
+  if(rub < d){ d = rub; m = 2.0; }
+  float ring = sdTorus(p - vec3(0.0, -1.02, 0.0), 0.44, 0.035);
+  if(ring < d){ d = ring; m = 3.0; }
+  for(int i = 0; i < 3; i++){
+    float a = float(i) * 2.0944 + 0.5;
+    float lg = segD(p, vec3(0.44 * cos(a), -1.02, 0.44 * sin(a)), vec3(0.62 * cos(a), TABLE, 0.62 * sin(a))) - 0.032;
+    if(lg < d){ d = lg; m = 3.0; }
+  }
+  return vec2(d, m);
+}
+vec3 mapN(vec3 p){
+  vec2 e = vec2(0.0007, 0.0);
+  return normalize(vec3(map(p + e.xyy).x - map(p - e.xyy).x, map(p + e.yxy).x - map(p - e.yxy).x, map(p + e.yyx).x - map(p - e.yyx).x));
+}
+float traceObj(vec3 ro, vec3 rd, out float mat){
+  mat = 0.0;
+  // bounding slab around the coil, stand and leads
+  float ty0 = (-0.40 - ro.y) / rd.y, ty1 = (TABLE - ro.y) / rd.y;
+  float tmin = max(min(ty0, ty1), 0.0), tmax = max(ty0, ty1);
+  if(tmax < 0.0) return 1e9;
+  float t = tmin;
+  for(int i = 0; i < 110; i++){
+    if(t > min(tmax, 14.0)) break;
+    vec2 h = map(ro + rd * t);
+    if(h.x < 0.0006 * t){ mat = h.y; return t; }
+    t += h.x;
+  }
+  return 1e9;
+}
+vec3 shadeObj(vec3 p, vec3 rd, float m){
+  vec3 n = mapN(p), v = -rd, sp;
+  vec3 col;
+  if(m == 1.0){
+    vec3 F0 = vec3(0.95, 0.62, 0.50);
+    float ox = vnoise(p * 40.0) * 0.5 + 0.5;
+    vec3 dif = plasmaLight(p, n, v, 48.0, F0, sp);
+    vec3 r = reflect(rd, n);
+    vec3 env = glowRefl(p, r, 0.4) * F0 * 0.55;
+    col = dif * vec3(0.30, 0.13, 0.06) * ox + sp * 0.5 + env;
+  } else if(m == 2.0){
+    col = plasmaLight(p, n, v, 20.0, vec3(0.04), sp) * 0.02 + sp * 0.4;
+  } else {
+    col = plasmaLight(p, n, v, 30.0, vec3(0.04), sp) * vec3(0.52, 0.5, 0.47) / PI + sp * 0.6 + glowRefl(p, reflect(rd, n), 0.8) * 0.02;
+  }
+  return col;
+}
+
+/* ---------------- glass ---------------- */
+vec3 softbox(vec3 r){
+  float a = pow(max(dot(r, normalize(vec3(-0.55, 0.55, 0.62))), 0.0), 420.0);
+  float b = pow(max(dot(r, normalize(vec3(0.7, 0.25, -0.5))), 0.0), 900.0);
+  return vec3(0.75, 0.8, 0.9) * a * 1.4 + vec3(0.9, 0.85, 0.8) * b * 0.6;
+}
+float fres(float c, float f0){ return f0 + (1.0 - f0) * pow(1.0 - clamp(c, 0.0, 1.0), 5.0); }
+
+vec3 behindFrom(vec3 p, vec3 rd){
+  float m; float t = traceObj(p, rd, m);
+  return t < 1e8 ? shadeObj(p + rd * t, rd, m) : room(p, rd);
+}
+
+void main(){
+  vec2 q = (gl_FragCoord.xy + uOff - 0.5 * uRes) / uRes.y * 2.0;
+  vec3 ro = uCam, rd = normalize(uRot * vec3(q * uTan, 1.0));
+  float mat; float tO = traceObj(ro, rd, mat);
+  vec2 s = sph(ro, rd, 1.0);
+  vec3 col;
+  if(s.x > 0.0 && s.x < tO){
+    vec3 p0 = ro + rd * s.x, n0 = normalize(p0);
+    float c0 = -dot(rd, n0), F = fres(c0, 0.04);
+    vec3 rr = reflect(rd, n0);
+    vec3 refl = room(p0, rr) + softbox(rr);
+    vec3 inside = march(ro, rd, s.x, s.y, 170, 0.0035);
+    vec3 p1 = ro + rd * s.y, n1 = normalize(p1);
+    // the back of the glass mirrors the plasma: that is the faint inverted ring in the dome
+    vec3 ri = reflect(rd, n1);
+    vec2 s2 = sph(p1, ri, 1.0);
+    vec3 mirror = march(p1, ri, 0.002, s2.y, 56, 0.008) * fres(dot(rd, n1), 0.03);
+    vec3 behind = behindFrom(p1 + rd * 0.003, rd);
+    float edge = pow(1.0 - c0, 3.0);
+    vec3 glassGlow = uGlow * edge * 0.3;                  // light scattered in the glass wall
+    col = refl * F + (1.0 - F) * (inside + mirror + behind * vec3(0.86, 0.9, 0.89)) + glassGlow;
+  } else if(tO < 1e8){
+    col = shadeObj(ro + rd * tO, rd, mat);
+  } else {
+    col = room(ro, rd);
+  }
+  // the neck: an open glass tube on top
+  float a = dot(rd.xz, rd.xz), b = dot(ro.xz, rd.xz), c = dot(ro.xz, ro.xz) - 0.0441;
+  float h = b * b - a * c;
+  if(h > 0.0){
+    float tn = (-b - sqrt(h)) / a;
+    vec3 pn = ro + rd * tn;
+    if(tn > 0.0 && pn.y > 0.975 && pn.y < 1.62 && (s.x < 0.0 || tn < s.x) && tn < tO){
+      vec3 nn = normalize(vec3(pn.x, 0.0, pn.z));
+      float cn = abs(dot(rd, nn)), Fn = fres(cn, 0.04);
+      float lip = smoothstep(1.57, 1.62, pn.y);
+      col = col * (1.0 - Fn) * 0.9 + (room(pn, reflect(rd, nn)) + softbox(reflect(rd, nn))) * Fn
+          + uGlow * (pow(1.0 - cn, 3.0) * 1.2 + lip * 0.6) * smoothstep(1.7, 0.95, pn.y);
+    }
+  }
+  o = vec4(col, 1.0);
+}
+</script>
+
+<script id="persist" type="x-shader">#version 300 es
+precision highp float;
+in vec2 uv; out vec4 o;
+uniform sampler2D uCur, uPrev; uniform float uA;
+void main(){ o = vec4(mix(texture(uPrev, uv).rgb, texture(uCur, uv).rgb, uA), 1.0); }
+</script>
+
+<script id="down" type="x-shader">#version 300 es
+precision highp float;
+in vec2 uv; out vec4 o;
+uniform sampler2D uSrc; uniform vec2 uTexel;
+void main(){
+  vec2 t = uTexel;
+  vec3 a = texture(uSrc, uv + t * vec2(-2, 2)).rgb, b = texture(uSrc, uv + t * vec2(0, 2)).rgb, c = texture(uSrc, uv + t * vec2(2, 2)).rgb;
+  vec3 d = texture(uSrc, uv + t * vec2(-2, 0)).rgb, e = texture(uSrc, uv).rgb, f = texture(uSrc, uv + t * vec2(2, 0)).rgb;
+  vec3 g = texture(uSrc, uv + t * vec2(-2, -2)).rgb, h = texture(uSrc, uv + t * vec2(0, -2)).rgb, i = texture(uSrc, uv + t * vec2(2, -2)).rgb;
+  vec3 j = texture(uSrc, uv + t * vec2(-1, 1)).rgb, k = texture(uSrc, uv + t * vec2(1, 1)).rgb, l = texture(uSrc, uv + t * vec2(-1, -1)).rgb, m = texture(uSrc, uv + t * vec2(1, -1)).rgb;
+  vec3 s = e * 0.125 + (a + c + g + i) * 0.03125 + (b + d + f + h) * 0.0625 + (j + k + l + m) * 0.125;
+  o = vec4(min(s, vec3(60.0)), 1.0);
+}
+</script>
+
+<script id="up" type="x-shader">#version 300 es
+precision highp float;
+in vec2 uv; out vec4 o;
+uniform sampler2D uLow, uHigh; uniform vec2 uTexel; uniform float uMix;
+void main(){
+  vec2 t = uTexel;
+  vec3 s = texture(uLow, uv).rgb * 4.0;
+  s += (texture(uLow, uv + vec2(t.x, 0)).rgb + texture(uLow, uv - vec2(t.x, 0)).rgb + texture(uLow, uv + vec2(0, t.y)).rgb + texture(uLow, uv - vec2(0, t.y)).rgb) * 2.0;
+  s += texture(uLow, uv + t).rgb + texture(uLow, uv - t).rgb + texture(uLow, uv + vec2(t.x, -t.y)).rgb + texture(uLow, uv + vec2(-t.x, t.y)).rgb;
+  o = vec4(texture(uHigh, uv).rgb * uMix + s / 16.0, 1.0);
+}
+</script>
+
+<script id="final" type="x-shader">#version 300 es
+precision highp float;
+in vec2 uv; out vec4 o;
+uniform sampler2D uImg, uBloom; uniform float uExp, uTime; uniform vec2 uRes;
+vec3 aces(vec3 x){ return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
+void main(){
+  vec2 d = uv - 0.5;
+  float ca = dot(d, d) * 0.004;
+  vec3 c = vec3(texture(uImg, uv - d * ca).r, texture(uImg, uv).g, texture(uImg, uv + d * ca).b);
+  c += texture(uBloom, uv).rgb * 0.05;
+  c *= uExp * (1.0 - 0.45 * dot(d, d) * 2.0);
+  c = aces(c);
+  c = pow(c, vec3(1.0 / 2.2));
+  float n = fract(sin(dot(uv * uRes + uTime * 61.0, vec2(12.9898, 78.233))) * 43758.5453);
+  c += (n - 0.5) / 255.0 * 2.0;
+  o = vec4(c, 1.0);
+}
+</script>
+
+<script>
+{
+const cv = document.getElementById('c');
+const gl = cv.getContext('webgl2', { antialias: false, alpha: false, powerPreference: 'high-performance' });
+const $ = id => document.getElementById(id);
+if (!gl) { $('err').style.display = 'grid'; }
+else {
+const floatOK = !!gl.getExtension('EXT_color_buffer_float');
+gl.getExtension('OES_texture_float_linear');
+
+/* ---------------- GL plumbing ---------------- */
+function compile(type, src) {
+  const s = gl.createShader(type);
+  gl.shaderSource(s, src.trim());
+  gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+  return s;
+}
+function program(fsId) {
+  const p = gl.createProgram();
+  gl.attachShader(p, compile(gl.VERTEX_SHADER, $('vs').textContent));
+  gl.attachShader(p, compile(gl.FRAGMENT_SHADER, $(fsId).textContent));
+  gl.bindAttribLocation(p, 0, 'p');
+  gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+  const u = {}, n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS);
+  for (let i = 0; i < n; i++) { const a = gl.getActiveUniform(p, i); u[a.name.replace('[0]', '')] = gl.getUniformLocation(p, a.name); }
+  return { p, u };
+}
+const P = { scene: program('scene'), persist: program('persist'), down: program('down'), up: program('up'), final: program('final') };
+const vb = gl.createBuffer();
+gl.bindBuffer(gl.ARRAY_BUFFER, vb);
+gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+gl.enableVertexAttribArray(0);
+gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+
+function target(w, h) {
+  const tex = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  if (floatOK) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, w, h, 0, gl.RGBA, gl.HALF_FLOAT, null);
+  else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  const fb = gl.createFramebuffer();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+  return { tex, fb, w, h };
+}
+function drop(t) { if (t) { gl.deleteTexture(t.tex); gl.deleteFramebuffer(t.fb); } }
+
+let T = null, scale = 1, W = 0, H = 0;
+function resize() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+  const w = Math.max(64, Math.round(innerWidth * dpr * scale)), h = Math.max(64, Math.round(innerHeight * dpr * scale));
+  if (T && w === W && h === H) return;
+  W = w; H = h;
+  if (T) { drop(T.cur); drop(T.a); drop(T.b); T.mips.forEach(drop); T.ups.forEach(drop); }
+  const mips = [], ups = [];
+  let mw = w, mh = h;
+  for (let i = 0; i < 6; i++) { mw = Math.max(1, mw >> 1); mh = Math.max(1, mh >> 1); mips.push(target(mw, mh)); ups.push(target(mw, mh)); }
+  T = { cur: target(w, h), a: target(w, h), b: target(w, h), mips, ups };
+  cv.width = Math.round(innerWidth * dpr); cv.height = Math.round(innerHeight * dpr);
+}
+
+/* ---------------- simulation (same model as the board app) ---------------- */
+const TAU = Math.PI * 2, YB = -0.70, AF = Math.sqrt(1 - YB * YB) * 0.98;
+const rand = (a, b) => a + Math.random() * (b - a);
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+function hash(i, s) { let h = (i * 374761393 + s * 668265263) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); h ^= h >>> 16; return (h & 0xffff) / 32767.5 - 1; }
+function noise1(x, s) { const i = Math.floor(x), f = x - i, u = f * f * (3 - 2 * f); return hash(i, s) + (hash(i + 1, s) - hash(i, s)) * u; }
+function noise2(x, y, s) { return noise1(x + 31.7 * Math.floor(y), s) * (1 - (y - Math.floor(y))) + noise1(x + 31.7 * (Math.floor(y) + 1), s) * (y - Math.floor(y)); }
+
+/* Each fill is a list of emission lines: [nm, strength, share on the ring's inner edge].
+ * cu is the copper load: powder knocked into the plasma, which slowly settles out again.
+ * Xenon + Cu follows the video: blue from a XeF excimer band, plus Cu lines at 407, 465, 515 and
+ * 658 nm that only show when copper is in the plasma. */
+const FILLS = [
+  /* Pure xenon (Brainiac75 measured the commercial globes: every visible peak is Xe). Lilac ring; at low
+   * pressure the Xe II lines near 530 nm make the emerald "aurora" along the glass. */
+  { name: 'Xenon', acc: '#c39bff', cuBase: 0, knock: false, aurora: true, core: 0.5, lines: () => [
+      [450, 0.3, 0.3], [462, 0.45, 0.3], [467, 0.6, 0.3], [473, 0.35, 0.3], [480, 0.35, 0.3], [492, 0.2, 0.3],
+      [529, 0.06, 0], [542, 0.04, 0], [605, 0.3, 0.3], [650, 0.6, 0.3], [699, 0.9, 0.3]] },
+  { name: 'Xenon + Cu', acc: '#7fa8ff', cuBase: 0.06, knock: true, aurora: true, lines: cu => [
+      ...[428, 438, 448, 458, 468, 478].map((n, i) => [n, (0.6 - 0.05 * i) * (1 - 0.45 * cu), 0.3]),   // XeF band
+      [467, 0.18, 0.3], [407, 0.12 + 0.5 * cu, 0.9], [465, 0.25 * cu, 0.4],
+      [510, 0.45 * cu, 0], [515, 0.9 * cu, 0], [522, 0.5 * cu, 0], [578, 0.2 * cu, 0.2], [658, 0.75 * cu, 1]] },
+  { name: 'Argon', acc: '#b4a2ff', cuBase: 0, knock: false, lines: () => [
+      [415, 0.5, 0.5], [420, 0.7, 0.5], [434, 0.5, 0.5], [451, 0.35, 0.4], [470, 0.2, 0.3], [696, 0.22, 0.8], [706, 0.18, 0.8], [727, 0.12, 0.8], [750, 0.3, 0.9]] },
+  { name: 'Neon', acc: '#ff8a5c', cuBase: 0, knock: false, lines: () => [
+      [540, 0.25, 0], [585, 0.9, 0.2], [614, 0.6, 0.3], [640, 1.0, 0.5], [660, 0.4, 0.7], [703, 0.7, 0.8]] },
+];
+/* wavelength -> linear RGB (after Bruton), dimmed toward the ends of the visible range */
+function wl2rgb(nm) {
+  let r = 0, g = 0, b = 0;
+  if (nm < 440) { r = (440 - nm) / 60; b = 1; }
+  else if (nm < 490) { g = (nm - 440) / 50; b = 1; }
+  else if (nm < 510) { g = 1; b = (510 - nm) / 20; }
+  else if (nm < 580) { r = (nm - 510) / 70; g = 1; }
+  else if (nm < 645) { r = 1; g = (645 - nm) / 65; }
+  else r = 1;
+  const f = nm < 420 ? 0.3 + 0.7 * (nm - 380) / 40 : nm > 690 ? Math.max(0.05, 1 - (nm - 690) / 70) : 1;
+  return [r, g, b].map(c => Math.pow(Math.max(c * f, 0), 2.2));
+}
+function spectrumColors(fill, cu) {
+  const out = [0, 0, 0], inn = [0, 0, 0], lines = fill.lines(cu);
+  for (const [nm, st, ins] of lines) {
+    const c = wl2rgb(nm);
+    for (let i = 0; i < 3; i++) { out[i] += c[i] * st * (1 - ins); inn[i] += c[i] * st * ins; }
+  }
+  for (let i = 0; i < 3; i++) inn[i] = inn[i] * 1.6 + out[i] * 0.25;
+  const m = Math.max(...out, ...inn, 1e-4);
+  const gas = out.map(x => x / m), inner = inn.map(x => x / m), sum = gas.map((x, i) => x + inner[i]);
+  const ms = Math.max(...sum, 1e-4);
+  const cb = fill.core ?? 0.72;
+  return { gas, inner, core: sum.map(x => cb + (1 - cb) * x / ms), lines };
+}
+const ui = { power: 1, pres: 0.45, fill: 0, orbit: !matchMedia('(prefers-reduced-motion: reduce)').matches, yaw: 0.6, pitch: 0.2, dist: 5.6 };
+const s = {
+  t: 0, P: 1, S: 0.4, heat: 0, st: 1, stEnd: 0.6, ringVis: 0, filVis: 0, flash: 0,
+  psi: 0, th: 0, wpsi: 0, wth: 0, c: [0, -0.2, 0], v: [0, 0, 0], r0: 0.4, r0t: 0.4,
+  a2: 0, a3: 0, sad: 0, ph2: 0, ph3: 0, ph5: 0, fils: [], touch: 0, touchOn: false, touchP: [0, 0, 1],
+  cu: 0, nextKnock: 8, hotPhi: 0, sparks: [], aur: 0, birth: 0, cold: true, gapAt: 0, bob: 0,
+};
+/* knocking (or spinning) the flask throws copper powder into the plasma */
+function knock(strength) {
+  const f = FILLS[ui.fill];
+  if (!f.knock) return;
+  s.cu = Math.min(1, s.cu + 0.75 * strength);
+  s.wpsi += rand(-4, 4) * strength; s.wth += rand(-4, 4) * strength;
+  for (let i = 0; i < 10 * strength; i++) addSpark(true);
+  audio.pop(0.5);
+}
+function addSpark(free) {
+  if (s.sparks.length >= 24) s.sparks.shift();
+  s.sparks.push({ free, phi: rand(0, TAU), psi: rand(0, TAU), a: rand(0.005, 0.05), wphi: rand(-1, 1) * 2.5, wpsi: rand(4, 14),
+    pos: [rand(-0.4, 0.4), YB + 0.05, rand(-0.4, 0.4)], vel: [rand(-0.4, 0.4), rand(0.5, 1.6), rand(-0.4, 0.4)], age: 0, life: rand(0.4, 2.2), b: 0 });
+}
+const RING = 0, GAP = 1, FIL = 2;
+
+function newRing() {
+  s.r0t = rand(0.30, 0.46); s.r0 = s.r0t * 0.75;
+  if (s.cold) {
+    // a cold strike forms as a big flat ring at the coil, then pulls in and lifts off
+    s.cold = false; s.birth = 1;
+    s.r0 = 0.8; s.a2 = 0.02; s.a3 = 0; s.sad = 0; s.ph2 = 0; s.ph3 = 0; s.psi = rand(0, TAU); s.th = 0;
+    s.wpsi = 0; s.wth = 0; s.c = [0, -0.56, 0]; s.v = [0, 0.15, 0];
+    return;
+  }
+  s.a2 = rand(0, 0.22); s.a3 = rand(0, 0.16) * (Math.random() < 0.5 ? 1 : 0.3); s.sad = rand(-0.25, 0.25);
+  s.ph2 = rand(0, TAU); s.ph3 = rand(0, TAU); s.psi = rand(0, TAU);
+  s.th = Math.random() < 0.5 ? rand(-0.35, 0.35) : rand(-1.5, 1.5);
+  s.wpsi = rand(-2, 2) * (1 - s.S); s.wth = rand(-2, 2) * (1 - s.S);
+  const lim = 0.88 - s.r0t * (1 + s.a2 + s.a3 + Math.abs(s.sad));
+  s.c = [rand(-lim, lim) * 0.8, rand(-lim * 0.8, lim * 0.7), rand(-lim, lim) * 0.6]; s.v = [0, 0, 0];
+}
+function strikeFil(f) {
+  // in the aurora regime, filaments are "pearl necklaces" that run along the glass
+  f.arc = Math.random() < s.aur * 0.85;
+  if (f.arc) {
+    const a0 = rand(0, TAU), da = rand(0.6, 1.8) * (Math.random() < 0.5 ? -1 : 1);
+    f.arcA = [a0, rand(-0.62, -0.45)]; f.arcB = [a0 + da, rand(-0.5, 0.15)];
+  }
+  const a = rand(0, TAU), r = AF * rand(0, 0.55), th = rand(0, TAU), e = rand(0.15, 1.35);
+  f.foot = [r * Math.cos(a), r * Math.sin(a)];
+  f.end = [0.95 * Math.cos(e) * Math.cos(th), 0.95 * Math.sin(e), 0.95 * Math.cos(e) * Math.sin(th)];
+  f.age = 0; f.life = f.arc ? rand(0.8, 2.5) : rand(0.25, 1.2); f.seed = (Math.random() * 9999) | 0;
+  f.roots = Array.from({ length: 1 + (Math.random() * 2 | 0) }, () => ({ dir: rand(0, TAU), len: rand(0.14, 0.34) }));
+}
+function enter(st) {
+  s.st = st;
+  if (st === GAP) s.gapAt = s.t;
+  if (st === RING) { if (s.t - s.gapAt > 0.6 && s.ringVis < 0.05) s.cold = true; newRing(); s.stEnd = s.t + rand(0.3, 1.4) + s.S * s.S * rand(2, 9); s.flash = 0.5 + 0.5 * clamp(s.P - 0.8, 0, 1); audio.pop(0.7); }
+  else if (st === GAP) s.stEnd = s.t + 0.05 + (1 - s.S) * rand(0.08, 1.1);
+  else { s.stEnd = s.t + rand(0.6, 2.5) * (1 + 1.5 * s.aur); s.fils = Array.from({ length: 1 + (Math.random() * (2 + 2 * s.aur) | 0) }, () => { const f = {}; strikeFil(f); return f; }); audio.pop(0.4); }
+}
+function nextState() {
+  const pf = clamp((s.P < 0.75 ? clamp((0.75 - s.P) * 3, 0, 0.95) : 0.12 * (1 - s.S) * (0.5 + ui.pres)) + 0.5 * s.aur, 0, 0.95), r = Math.random();
+  if (s.st === RING) enter(r < pf ? FIL : GAP);
+  else if (s.st === GAP) enter(r < pf * 0.7 ? FIL : RING);
+  else enter(r < pf ? FIL : (Math.random() < 0.5 ? RING : GAP));
+}
+function step(dt) {
+  s.t += dt;
+  s.touch = clamp(s.touch + (s.touchOn ? dt / 0.15 : -dt / 0.8), 0, 1);
+  s.P = ui.power * (0.95 + 0.08 * noise1(s.t * 0.3, 3));
+  s.S = clamp(0.22 + 0.55 * (s.P - 0.6) + 0.9 * s.touch, 0, 1);
+  s.heat = clamp((s.P - 1.15) * 1.4, 0, 1);
+  const fl = FILLS[ui.fill];
+  const aurT = fl.aurora ? clamp((0.5 - ui.pres) * 2.4 + (0.85 - s.P) * 0.9, 0, 1) : 0;
+  s.aur += (aurT * (1 - 0.6 * s.touch) - s.aur) * clamp(dt / 1.5, 0, 1);
+  s.birth = Math.max(0, s.birth - dt / 0.9);
+  if (s.touch > 0.3) { if (s.st !== RING) enter(RING); if (s.stEnd < s.t + 1) s.stEnd = s.t + 1; }
+  if (s.t > s.stEnd) nextState();
+  const k = clamp(dt / 0.05, 0, 1);
+  s.ringVis += ((s.st === RING) - s.ringVis) * k;
+  s.filVis += ((s.st === FIL) - s.filVis) * k;
+  s.flash *= Math.exp(-dt * 5);
+
+  const tum = (0.15 + 3.2 * (1 - s.S) ** 2) * (1 - s.birth) ** 2, sq = Math.sqrt(dt);
+  s.wpsi += rand(-1, 1) * tum * 3 * sq - s.wpsi * 1.2 * dt;
+  s.wth += rand(-1, 1) * tum * 3 * sq - s.wth * 1.2 * dt;
+  s.psi += s.wpsi * dt; s.th += s.wth * dt;
+  let d = s.th - 0.2; d -= Math.PI * Math.floor(d / Math.PI + 0.5);
+  s.th -= d * s.S * s.S * 2 * dt;
+  // hot gas rising through the flask makes a flat ring bob up and drop back
+  s.bob += dt * (1.6 + 0.8 * noise1(s.t * 0.5, 71));
+  const flat = Math.abs(Math.cos(s.th)), hy = -0.2 + 0.14 * flat * (1 - s.touch) * Math.sin(s.bob) * (0.6 + 0.4 * noise1(s.t * 0.3, 73));
+  const home = [s.touchP[0] * 0.3 * s.touch, hy, s.touchP[2] * 0.3 * s.touch], vk = tum * 0.9 * sq;
+  for (let i = 0; i < 3; i++) {
+    s.v[i] += rand(-1, 1) * vk - s.v[i] * 2 * dt;
+    s.c[i] += s.v[i] * dt + (home[i] - s.c[i]) * (s.S * (1 - s.birth) + 0.9 * flat * (1 - s.touch) * (i === 1)) * dt;
+  }
+  s.r0 += (s.r0t * (1 + 0.06 * noise1(s.t * 0.7, 9)) - s.r0) * clamp(dt * (s.birth > 0 ? 2.2 * (1 - s.birth) : 6), 0, 1);
+  if (s.birth > 0) s.c[1] += (s.birth < 0.6 ? 0.25 : 0) * dt;
+  const lim = Math.max(0.03, 0.88 - s.r0 * (1 + s.a2 + s.a3 + Math.abs(s.sad)));
+  const dc = Math.hypot(...s.c);
+  if (dc > lim && s.birth === 0) { for (let i = 0; i < 3; i++) { s.c[i] *= lim / dc; s.v[i] *= -0.4; } }
+  s.ph2 += dt * (0.5 + 0.8 * tum); s.ph3 -= dt * (0.4 + 0.6 * tum); s.ph5 += dt * 2.3;
+  if (s.st === FIL) for (const f of s.fils) { f.age += dt; if (f.age > f.life) { strikeFil(f); audio.pop(0.25); } }
+
+  const fill = FILLS[ui.fill];
+  s.cu += (fill.cuBase - s.cu) * clamp(dt / 4, 0, 1);              // the powder settles out over a few seconds
+  if (fill.knock && s.t > s.nextKnock) { knock(rand(0.4, 1)); s.nextKnock = s.t + rand(10, 24); }
+  s.hotPhi += dt * (0.6 + 1.5 * noise1(s.t * 0.4, 51));
+  const rate = fill.knock ? (s.cu - fill.cuBase * 0.6) * 40 * (s.ringVis + 0.3 * s.filVis) : 0;
+  if (Math.random() < rate * dt) addSpark(false);
+  const B = basis(), e2 = s.a2 * (1 - 0.5 * s.S), e3 = s.a3 * (1 - 0.5 * s.S);
+  s.sparks = s.sparks.filter(k => {
+    k.age += dt;
+    if (!k.free && s.ringVis < 0.4) { k.free = true; k.vel = [rand(-0.3, 0.3), rand(-0.2, 0.4), rand(-0.3, 0.3)]; }
+    if (k.free) {
+      k.vel[1] -= 1.6 * dt;
+      for (let i = 0; i < 3; i++) k.pos[i] += k.vel[i] * dt;
+    } else {
+      // carried around the ring and spun around its core
+      k.phi += k.wphi * dt; k.psi += k.wpsi * dt;
+      const c = ringPoint(B, k.phi, e2, e3), cp = Math.cos(k.phi), sp = Math.sin(k.phi);
+      const rad = [0, 1, 2].map(i => cp * B.u[i] + sp * B.v[i]);
+      k.pos = [0, 1, 2].map(i => c[i] + k.a * (Math.cos(k.psi) * rad[i] + Math.sin(k.psi) * B.n[i]));
+    }
+    const env = Math.sin(Math.PI * clamp(k.age / k.life, 0, 1));
+    k.b = env * (Math.random() < 0.15 ? 1.6 : rand(0.25, 1));      // twinkle
+    return k.age < k.life && Math.hypot(...k.pos) < 0.97 && k.pos[1] > YB - 0.05;
+  });
+}
+
+/* ring basis and points (must match ringDist in the shader) */
+function basis() {
+  const cp = Math.cos(s.psi), sp = Math.sin(s.psi), ct = Math.cos(s.th), st = Math.sin(s.th);
+  return { u: [cp, 0, sp], v: [-sp * ct, st, cp * ct], n: [sp * st, ct, -cp * st] };
+}
+function ringPoint(B, phi, e2, e3) {
+  const r = s.r0 * (1 + e2 * Math.cos(2 * phi + s.ph2) + e3 * Math.cos(3 * phi + s.ph3) + 0.035 * Math.cos(5 * phi + s.ph5));
+  const h = s.sad * s.r0 * Math.cos(2 * phi + s.ph2 * 0.7 + 1), c = Math.cos(phi), sn = Math.sin(phi);
+  return [0, 1, 2].map(i => s.c[i] + r * (c * B.u[i] + sn * B.v[i]) + h * B.n[i]);
+}
+const filArr = new Float32Array(60 * 4), filB = new Float32Array(24), lights = new Float32Array(40), spkArr = new Float32Array(96);
+function buildFilaments() {
+  let nf = 0;
+  const add = (pts) => {
+    if (nf >= 6) return;
+    const base = nf * 40;
+    let cx = 0, cy = 0, cz = 0;
+    for (let k = 0; k < 10; k++) { const p = pts[Math.min(k, pts.length - 1)]; filArr.set(p, base + k * 4); cx += p[0] / 10; cy += p[1] / 10; cz += p[2] / 10; }
+    let r = 0;
+    for (const p of pts) r = Math.max(r, Math.hypot(p[0] - cx, p[1] - cy, p[2] - cz));
+    filB.set([cx, cy, cz, r], nf * 4);
+    nf++;
+  };
+  if (s.st === FIL || s.filVis > 0.02) for (const f of s.fils) {
+    const env = clamp(f.age / 0.04, 0, 1) * clamp((f.life - f.age) / 0.1, 0, 1);
+    if (f.arc) {
+      const pts = [];
+      for (let k = 0; k < 10; k++) {
+        const q = k / 9, a = f.arcA[0] + (f.arcB[0] - f.arcA[0]) * q + 0.12 * noise2(q * 2, s.t * 1.5, f.seed);
+        const y = f.arcA[1] + (f.arcB[1] - f.arcA[1]) * q + 0.08 * Math.sin(Math.PI * q) + 0.03 * noise2(q * 3, s.t * 2, f.seed + 5);
+        const r = Math.sqrt(Math.max(0.01, 0.93 * 0.93 - y * y));
+        pts.push([r * Math.cos(a), y, r * Math.sin(a), env * 0.75]);
+      }
+      add(pts);
+      continue;
+    }
+    const a = [f.foot[0], YB, f.foot[1]], b = f.end;
+    const dir = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], L = Math.hypot(...dir);
+    const dn = dir.map(x => x / L);
+    let p1 = [dn[1], -dn[0], 0]; const l1 = Math.hypot(...p1) || 1; p1 = p1.map(x => x / l1);
+    const p2 = [dn[1] * p1[2] - dn[2] * p1[1], dn[2] * p1[0] - dn[0] * p1[2], dn[0] * p1[1] - dn[1] * p1[0]];
+    const pts = [];
+    for (let k = 0; k < 10; k++) {
+      const q = k / 9, bow = Math.sin(Math.PI * q);
+      const w1 = 0.16 * bow * noise2(q * 2.5, s.t * 2.5, f.seed) + 0.03 * bow * noise2(q * 12, s.t * 9, f.seed + 1);
+      const w2 = 0.16 * bow * noise2(q * 2.5, s.t * 2.5, f.seed + 7);
+      pts.push([0, 1, 2].map(i => a[i] + dir[i] * q + p1[i] * w1 + p2[i] * w2).concat(env * (1 - 0.25 * q)));
+    }
+    add(pts);
+    for (const r of f.roots) {
+      let x = a[0], z = a[2], ang = r.dir; const rp = [[x, YB, z, env * 0.9]];
+      for (let k = 1; k < 10; k++) {
+        ang += 0.5 * noise2(k * 0.8, s.t * 4, f.seed + 3);
+        x += r.len / 9 * Math.cos(ang); z += r.len / 9 * Math.sin(ang);
+        rp.push([x, YB + 0.005, z, env * 0.9 * (1 - k / 10)]);
+      }
+      add(rp);
+    }
+  }
+  return nf;
+}
+
+/* ---------------- camera and input ---------------- */
+function camera() {
+  const tgt = [0, -0.32, 0], cp = Math.cos(ui.pitch);
+  const pos = [tgt[0] + ui.dist * cp * Math.sin(ui.yaw), tgt[1] + ui.dist * Math.sin(ui.pitch), tgt[2] + ui.dist * cp * Math.cos(ui.yaw)];
+  const f = [tgt[0] - pos[0], tgt[1] - pos[1], tgt[2] - pos[2]], fl = Math.hypot(...f); f.forEach((x, i) => f[i] = x / fl);
+  let r = [f[2], 0, -f[0]]; const rl = Math.hypot(...r); r = r.map(x => -x / rl);
+  const u = [r[1] * f[2] - r[2] * f[1], r[2] * f[0] - r[0] * f[2], r[0] * f[1] - r[1] * f[0]];
+  return { pos, rot: new Float32Array([...r, ...u, ...f]), tan: Math.tan(17 * Math.PI / 180) };
+}
+function pickGlass(cx, cy) {
+  const C = camera(), rect = cv.getBoundingClientRect();
+  const qx = (cx - rect.left - rect.width / 2) / rect.height * 2, qy = -(cy - rect.top - rect.height / 2) / rect.height * 2;
+  const d = [0, 1, 2].map(i => C.rot[i] * qx * C.tan + C.rot[3 + i] * qy * C.tan + C.rot[6 + i]);
+  const dl = Math.hypot(...d); for (let i = 0; i < 3; i++) d[i] /= dl;
+  const b = C.pos[0] * d[0] + C.pos[1] * d[1] + C.pos[2] * d[2], c = C.pos[0] ** 2 + C.pos[1] ** 2 + C.pos[2] ** 2 - 1, h = b * b - c;
+  if (h < 0) return null;
+  const t = -b - Math.sqrt(h);
+  return [0, 1, 2].map(i => C.pos[i] + d[i] * t);
+}
+let drag = null;
+cv.addEventListener('pointerdown', e => {
+  cv.setPointerCapture(e.pointerId);
+  drag = { x: e.clientX, y: e.clientY, moved: false };
+  const hit = pickGlass(e.clientX, e.clientY);
+  if (hit) { s.touchOn = true; s.touchP = hit; }
+});
+cv.addEventListener('pointermove', e => {
+  if (!drag) return;
+  const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+  if (!drag.moved && Math.hypot(dx, dy) > 6) { drag.moved = true; s.touchOn = false; cv.classList.add('dragging'); }
+  if (drag.moved) {
+    ui.yaw -= dx * 0.006; ui.pitch = clamp(ui.pitch + dy * 0.004, -0.15, 1.2);
+    drag.x = e.clientX; drag.y = e.clientY; camMoved = 0.25;
+  }
+});
+const endDrag = () => { drag = null; s.touchOn = false; cv.classList.remove('dragging'); };
+cv.addEventListener('pointerup', endDrag);
+cv.addEventListener('pointercancel', endDrag);
+cv.addEventListener('wheel', e => { e.preventDefault(); ui.dist = clamp(ui.dist * Math.exp(e.deltaY * 0.001), 2.4, 8); camMoved = 0.25; }, { passive: false });
+addEventListener('resize', resize);
+
+/* ---------------- controls ---------------- */
+function syncUI() {
+  $('power').value = ui.power; $('pres').value = ui.pres;
+  $('powerOut').textContent = Math.round(120 * ui.power) + ' W';
+  $('presOut').textContent = (0.2 + 2.8 * ui.pres).toFixed(1) + ' Torr';
+  document.querySelectorAll('[data-fill]').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.fill === ui.fill)));
+  $('orbit').setAttribute('aria-pressed', String(ui.orbit));
+  document.documentElement.style.setProperty('--acc', FILLS[ui.fill].acc);
+  $('knock').disabled = !FILLS[ui.fill].knock;
+}
+$('power').addEventListener('input', e => { ui.power = +e.target.value; syncUI(); });
+$('pres').addEventListener('input', e => { ui.pres = +e.target.value; syncUI(); });
+document.querySelectorAll('[data-fill]').forEach(b => b.addEventListener('click', () => { ui.fill = +b.dataset.fill; s.cu = FILLS[ui.fill].cuBase; s.sparks = []; enter(GAP); s.stEnd = s.t + 0.5; s.gapAt = -9; syncUI(); }));
+$('orbit').addEventListener('click', () => { ui.orbit = !ui.orbit; syncUI(); });
+$('strike').addEventListener('click', () => { enter(GAP); s.stEnd = s.t + 0.35; s.cold = true; s.gapAt = -9; });
+$('knock').addEventListener('click', () => knock(1));
+addEventListener('keydown', e => { if (e.code === 'Space' && e.target === document.body) { e.preventDefault(); enter(GAP); s.stEnd = s.t + 0.35; } });
+
+/* a little sound: the coil's hum, the plasma's buzz, and a pop on each strike */
+const audio = {
+  ctx: null, on: false,
+  start() {
+    try {
+      const ctx = this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+      const master = this.master = ctx.createGain(); master.gain.value = 0.0; master.connect(ctx.destination);
+      const hum = ctx.createOscillator(); hum.type = 'sawtooth'; hum.frequency.value = 120;
+      const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 420;
+      const hg = this.humGain = ctx.createGain(); hg.gain.value = 0.05;
+      hum.connect(lp).connect(hg).connect(master); hum.start();
+      const len = ctx.sampleRate * 2, buf = ctx.createBuffer(1, len, ctx.sampleRate), d = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+      const ns = ctx.createBufferSource(); ns.buffer = buf; ns.loop = true;
+      const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 2400; bp.Q.value = 0.8;
+      const bg = this.buzzGain = ctx.createGain(); bg.gain.value = 0;
+      ns.connect(bp).connect(bg).connect(master); ns.start();
+      // the flask whistles: a thin high tone that wavers with the ring
+      const wh = this.whistle = ctx.createOscillator(); wh.type = 'sine'; wh.frequency.value = 9800;
+      const wg = this.whGain = ctx.createGain(); wg.gain.value = 0;
+      wh.connect(wg).connect(master); wh.start();
+      this.noise = buf; this.on = true;
+      master.gain.setTargetAtTime(0.6, ctx.currentTime, 0.2);
+    } catch (err) { this.on = false; }
+  },
+  toggle() {
+    if (!this.ctx) this.start();
+    else { this.on = !this.on; this.master.gain.setTargetAtTime(this.on ? 0.6 : 0, this.ctx.currentTime, 0.1); }
+    return this.on;
+  },
+  update() {
+    if (!this.on) return;
+    const t = this.ctx.currentTime;
+    this.humGain.gain.setTargetAtTime(0.03 + 0.03 * clamp(s.P, 0, 2), t, 0.1);
+    this.buzzGain.gain.setTargetAtTime(0.012 * s.ringVis * (0.6 + s.P) + 0.02 * s.filVis, t, 0.03);
+    this.whistle.frequency.setTargetAtTime(9200 + 900 * noise1(s.t * 0.7, 91) + 400 * s.P, t, 0.08);
+    this.whGain.gain.setTargetAtTime(0.006 * s.ringVis * clamp(0.3 + (1 - s.S) * 1.2 + 0.6 * noise1(s.t * 0.4, 93), 0, 1.5), t, 0.1);
+  },
+  pop(v) {
+    if (!this.on) return;
+    const ctx = this.ctx, src = ctx.createBufferSource(), g = ctx.createGain(), f = ctx.createBiquadFilter();
+    src.buffer = this.noise; f.type = 'highpass'; f.frequency.value = 900;
+    g.gain.setValueAtTime(0.25 * v, ctx.currentTime); g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.09);
+    src.connect(f).connect(g).connect(this.master); src.start(ctx.currentTime, Math.random()); src.stop(ctx.currentTime + 0.1);
+  },
+};
+$('sound').addEventListener('click', () => { $('sound').setAttribute('aria-pressed', String(audio.toggle())); });
+
+/* keep the settings across page updates */
+const hot = window.claude?.hot;
+hot?.snapshot?.(() => ({ ...ui }));
+const boot = data => {
+  Object.assign(ui, data || {});
+  // test hook for headless screenshots: ?warm=SECONDS[&touch=1][&fill=N]
+  const qs = new URLSearchParams(location.search), warm = +qs.get('warm') || 0;
+  if (qs.has('fill')) ui.fill = +qs.get('fill');
+  if (qs.has('pres')) ui.pres = +qs.get('pres');
+  s.cu = FILLS[ui.fill].cuBase;
+  if (qs.has('touch')) { s.touchOn = true; s.touchP = [0.5, -0.2, 0.84]; }
+  for (let i = 0; i < warm * 60; i++) step(1 / 60);
+  syncUI(); resize(); requestAnimationFrame(frame);
+};
+hot?.ready ? hot.ready(boot) : boot(hot?.data);
+
+/* ---------------- live spectrum ---------------- */
+const spec = $('spec'), sctx = spec.getContext('2d'), specLevels = new Map();
+function drawSpectrum(lines, bright) {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2), w = spec.clientWidth, h = spec.clientHeight;
+  if (spec.width !== Math.round(w * dpr)) { spec.width = Math.round(w * dpr); spec.height = Math.round(h * dpr); }
+  sctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  sctx.clearRect(0, 0, w, h);
+  const x = nm => 6 + (nm - 380) / 370 * (w - 12), base = h - 16;
+  sctx.font = '11px Manrope, sans-serif'; sctx.fillStyle = 'rgba(200,215,230,.45)'; sctx.textAlign = 'center';
+  for (const nm of [400, 500, 600, 700]) { sctx.fillText(nm, x(nm), h - 3); sctx.fillRect(x(nm), base, 1, 3); }
+  const merged = new Map();
+  for (const [nm, st] of lines) merged.set(nm, (merged.get(nm) || 0) + st);
+  for (const k of specLevels.keys()) if (!merged.has(k)) merged.set(k, 0);
+  const labels = [];
+  let peak = 0.5;
+  for (const v of specLevels.values()) peak = Math.max(peak, v);
+  for (const [nm, st] of merged) {
+    const target = st * clamp(bright, 0, 1.6) * (0.9 + 0.2 * Math.random());
+    const v = (specLevels.get(nm) || 0) + (target - (specLevels.get(nm) || 0)) * 0.35;
+    specLevels.set(nm, v);
+    if (v < 0.01) continue;
+    const c = wl2rgb(nm).map(q => Math.round(255 * Math.pow(q, 1 / 2.2)));
+    const col = `rgb(${c[0]},${c[1]},${c[2]})`, top = base - v / peak * (base - 16);
+    sctx.shadowColor = col; sctx.shadowBlur = 8; sctx.fillStyle = col;
+    sctx.fillRect(x(nm) - 1, top, 2.2, base - top);
+    sctx.shadowBlur = 0;
+    labels.push([v, nm, top]);
+  }
+  sctx.fillStyle = 'rgba(230,238,245,.8)';
+  labels.sort((a, b) => b[0] - a[0]).filter((l, i, all) => all.slice(0, i).every(m => Math.abs(m[1] - l[1]) > 22)).slice(0, 4)
+    .forEach(([, nm, top]) => sctx.fillText(nm, x(nm), Math.max(11, top - 3)));
+}
+
+/* ---------------- frame ---------------- */
+let last = performance.now(), frameNo = 0, camMoved = 0, ftAvg = 16, fpsShown = 0, fpsT = 0, ping = false;
+function setU(prog, name, fn, ...v) { const l = prog.u[name]; if (l != null) gl[fn](l, ...v); }
+function bindTex(prog, name, unit, tex) { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, tex); setU(prog, name, 'uniform1i', unit); }
+
+function frame(now) {
+  const dt = clamp((now - last) / 1000, 0, 0.05);
+  last = now;
+  ftAvg += (dt * 1000 - ftAvg) * 0.05;
+  fpsT += dt;
+  if (fpsT > 0.5) { fpsT = 0; fpsShown = Math.round(1000 / ftAvg); $('fps').textContent = fpsShown; }
+  // adaptive resolution
+  if (frameNo > 30 && frameNo % 30 === 0) {
+    if (ftAvg > 24 && scale > 0.5) { scale = Math.max(0.5, scale - 0.08); resize(); }
+    else if (ftAvg < 13 && scale < 1) { scale = Math.min(1, scale + 0.05); resize(); }
+  }
+  if (ui.orbit && !drag) ui.yaw += dt * 0.06;
+  camMoved = Math.max(0, camMoved - dt);
+  step(dt);
+  audio.update();
+
+  const fill = FILLS[ui.fill], B = basis(), e2 = s.a2 * (1 - 0.5 * s.S), e3 = s.a3 * (1 - 0.5 * s.S);
+  const SC = spectrumColors(fill, s.cu);
+  const sheetCol = SC.gas.map((g, i) => 0.6 * g + 0.4 * SC.inner[i]).map(x => x * 0.9);
+  const ringI = s.ringVis * (0.88 + 0.1 * noise1(s.t * 4, 31) + 0.4 * s.flash + 0.12 * s.touch);
+  const sheet = clamp(0.45 + 0.45 * s.P, 0.3, 1.2) * (0.8 + 0.3 * ui.pres) * (0.92 + 0.08 * noise1(s.t * 9, 41));
+  const gas = (0.4 + 0.32 * s.P) * (1.1 - 0.35 * ui.pres) + 0.55 * s.flash * s.ringVis;
+  const nf = buildFilaments();
+  lights.fill(0);
+  for (let i = 0; i < 8; i++) { const p = ringPoint(B, i * TAU / 8, e2, e3); lights.set([...p, ringI * 0.09], i * 4); }
+  lights.set([0, YB + 0.05, 0, sheet * 0.35], 32);
+  if (nf) lights.set([filB[0], filB[1], filB[2], s.filVis * 0.25], 36);
+  const lc = SC.gas.map((g, i) => 0.4 * g + 0.25 * SC.inner[i] + 0.35 * sheetCol[i]);
+  const glow = lc.map(x => x * (sheet * 0.08 + ringI * 0.1 + s.filVis * 0.05 + gas * 0.02));
+
+  const C = camera();
+  const sc = P.scene;
+  gl.useProgram(sc.p);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, T.cur.fb);
+  gl.viewport(0, 0, W, H);
+  setU(sc, 'uRes', 'uniform2f', W, H);
+  setU(sc, 'uTime', 'uniform1f', s.t);
+  setU(sc, 'uJit', 'uniform1f', Math.random());
+  setU(sc, 'uCam', 'uniform3fv', C.pos);
+  setU(sc, 'uRot', 'uniformMatrix3fv', false, C.rot);
+  setU(sc, 'uTan', 'uniform1f', C.tan);
+  setU(sc, 'uRC', 'uniform3fv', s.c);
+  setU(sc, 'uRU', 'uniform3fv', B.u); setU(sc, 'uRV', 'uniform3fv', B.v); setU(sc, 'uRN', 'uniform3fv', B.n);
+  setU(sc, 'uRR', 'uniform1f', s.r0);
+  setU(sc, 'uShape', 'uniform4f', e2, e3, s.ph2, s.ph3);
+  setU(sc, 'uSad', 'uniform3f', s.sad, s.ph2 * 0.7 + 1, s.ph5);
+  setU(sc, 'uRingI', 'uniform1f', ringI);
+  setU(sc, 'uRingW', 'uniform1f', 0.040 - 0.020 * ui.pres);
+  setU(sc, 'uHeat', 'uniform1f', s.heat);
+  setU(sc, 'uGas', 'uniform1f', gas);
+  setU(sc, 'uSheet', 'uniform1f', sheet);
+  setU(sc, 'uFilVis', 'uniform1f', nf ? s.filVis : 0);
+  setU(sc, 'uGasCol', 'uniform3fv', SC.gas);
+  setU(sc, 'uInnerCol', 'uniform3fv', SC.inner);
+  setU(sc, 'uCoreCol', 'uniform3fv', SC.core);
+  setU(sc, 'uSheetCol', 'uniform3fv', sheetCol);
+  const hotLine = fill.lines(s.cu).reduce((a, l) => l[2] > 0.85 && l[1] > a[1] ? l : a, [0, 0]);
+  setU(sc, 'uHot', 'uniform2f', s.hotPhi, hotLine[0] ? clamp(hotLine[1] * 1.4, 0, 1) * (0.6 + 0.4 * noise1(s.t * 3, 61)) : 0);
+  setU(sc, 'uHotCol', 'uniform3fv', hotLine[0] ? wl2rgb(hotLine[0]).map(x => x * 2.5) : [0, 0, 0]);
+  setU(sc, 'uPearl', 'uniform1f', Math.min(1, 0.35 + 0.5 * clamp(s.cu * 2, 0, 1) + 0.6 * s.aur));
+  setU(sc, 'uAur', 'uniform1f', s.aur * (0.75 + 0.25 * noise1(s.t * 0.8, 81)) * clamp(0.4 + 0.5 * s.P, 0, 1.2));
+  setU(sc, 'uAurCol', 'uniform3fv', [0.08, 1.0, 0.42]);
+  setU(sc, 'uDome', 'uniform1f', ringI * (0.25 + 0.35 * (1 - s.S)) * (FILLS[ui.fill].aurora ? 1 : 0.5));
+  spkArr.fill(0);
+  s.sparks.forEach((k, i) => spkArr.set([...k.pos, k.b], i * 4));
+  setU(sc, 'uSpk', 'uniform4fv', spkArr);
+  setU(sc, 'uNSpk', 'uniform1i', s.sparks.length);
+  setU(sc, 'uSpkCol', 'uniform3fv', [1.0, 0.42, 0.16]);                 // incandescent copper
+  setU(sc, 'uOff', 'uniform2f', Math.random() - 0.5, Math.random() - 0.5);
+  setU(sc, 'uLightCol', 'uniform3fv', lc);
+  setU(sc, 'uGlow', 'uniform3fv', glow);
+  setU(sc, 'uFil', 'uniform4fv', filArr);
+  setU(sc, 'uFilB', 'uniform4fv', filB);
+  setU(sc, 'uNFil', 'uniform1i', nf);
+  setU(sc, 'uLights', 'uniform4fv', lights);
+  const tp = s.touchP.map(x => x * 0.97);
+  setU(sc, 'uTouch', 'uniform4f', tp[0], tp[1], tp[2], s.touch);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+  // persistence: a camera-like exposure smear, which also averages away the march's jitter
+  const src = ping ? T.a : T.b, dst = ping ? T.b : T.a;
+  ping = !ping;
+  gl.useProgram(P.persist.p);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, dst.fb);
+  bindTex(P.persist, 'uCur', 0, T.cur.tex);
+  bindTex(P.persist, 'uPrev', 1, src.tex);
+  const tau = camMoved > 0 ? 0.016 : 0.07;
+  setU(P.persist, 'uA', 'uniform1f', frameNo < 2 ? 1 : 1 - Math.exp(-dt / tau));
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+  // bloom: downsample chain, then tent upsample back
+  let from = dst;
+  gl.useProgram(P.down.p);
+  for (const m of T.mips) {
+    gl.bindFramebuffer(gl.FRAMEBUFFER, m.fb); gl.viewport(0, 0, m.w, m.h);
+    bindTex(P.down, 'uSrc', 0, from.tex);
+    setU(P.down, 'uTexel', 'uniform2f', 1 / from.w, 1 / from.h);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    from = m;
+  }
+  gl.useProgram(P.up.p);
+  let low = T.mips[5];
+  for (let i = 4; i >= 0; i--) {
+    const outT = T.ups[i];
+    gl.bindFramebuffer(gl.FRAMEBUFFER, outT.fb); gl.viewport(0, 0, outT.w, outT.h);
+    bindTex(P.up, 'uLow', 0, low.tex);
+    bindTex(P.up, 'uHigh', 1, T.mips[i].tex);
+    setU(P.up, 'uTexel', 'uniform2f', 1 / low.w, 1 / low.h);
+    setU(P.up, 'uMix', 'uniform1f', 1.0);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    low = outT;
+  }
+
+  gl.useProgram(P.final.p);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.viewport(0, 0, cv.width, cv.height);
+  bindTex(P.final, 'uImg', 0, dst.tex);
+  bindTex(P.final, 'uBloom', 1, T.ups[0].tex);
+  setU(P.final, 'uExp', 'uniform1f', 1.0);
+  setU(P.final, 'uTime', 'uniform1f', s.t);
+  setU(P.final, 'uRes', 'uniform2f', cv.width, cv.height);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+  $('mode').innerHTML = 'Mode <b>' + (s.st === FIL ? 'Filaments' : s.st === GAP ? 'Quenched' : s.touch > 0.3 ? 'Locked toroid' : 'Toroid') + '</b>';
+  $('pw').textContent = Math.round(120 * s.P) + ' W';
+  if (frameNo % 2 === 0) drawSpectrum(SC.lines, s.ringVis + 0.35 * sheet + 0.6 * s.filVis);
+  frameNo++;
+  requestAnimationFrame(frame);
+}
+}
+}
+</script>
+</body>
+</html>

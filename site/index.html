@@ -131,7 +131,7 @@ void main(){ uv = p * 0.5 + 0.5; gl_Position = vec4(p, 0.0, 1.0); }
 precision highp float;
 in vec2 uv; out vec4 o;
 uniform vec2 uRes; uniform float uTime; uniform float uJit; uniform vec2 uOff;
-uniform vec3 uCam; uniform mat3 uRot; uniform float uTan;
+uniform vec3 uCam; uniform mat3 uRot; uniform float uTan; uniform float uLens;
 uniform vec3 uRC, uRU, uRV, uRN; uniform float uRR; uniform vec4 uShape; uniform vec3 uSad;
 uniform float uRingI, uRingW, uHeat, uGas, uSheet, uFilVis;
 uniform vec3 uGasCol, uInnerCol, uCoreCol, uSheetCol, uLightCol, uGlow, uHotCol, uSpkCol;
@@ -385,7 +385,7 @@ vec3 behindFrom(vec3 p, vec3 rd){
 
 void main(){
   vec2 q = (gl_FragCoord.xy + uOff - 0.5 * uRes) / uRes.y * 2.0;
-  vec3 ro = uCam, rd = normalize(uRot * vec3(q * uTan, 1.0));
+  vec3 ro = uCam, rd = normalize(uRot * vec3(vec2(q.x, q.y - uLens) * uTan, 1.0));
   float mat; float tO = traceObj(ro, rd, mat);
   vec2 s = sph(ro, rd, 1.0);
   vec3 col;
@@ -835,19 +835,39 @@ function buildFilaments() {
 }
 
 /* ---------------- camera and input ---------------- */
+/* On tall screens, fit the flask into the space left between the status chips and the folded controls:
+   widen the view to fit, then shift the lens so the flask sits in the middle of that space. */
+const frameFit = { tall: false, tan: 0.3, lens: 0, want: null, freeB: 0 };
+function measureFit() {
+  const W = cv.clientWidth, H = Math.max(1, cv.clientHeight), asp = W / H;
+  frameFit.tall = asp < 0.9;
+  if (!frameFit.tall) { frameFit.want = null; return; }
+  const top = $('status').getBoundingClientRect().bottom + 6;
+  const panel = document.querySelector('aside').getBoundingClientRect();
+  if (!$('ctl').open || !frameFit.freeB) frameFit.freeB = panel.top - 6; // keep the folded size so opening the sheet doesn't move the flask
+  const bot = Math.min(frameFit.freeB, H), free = Math.max(H * 0.35, bot - top), mid = (top + bot) / 2;
+  const tan = Math.max(Math.tan(17 * Math.PI / 180), 1.42 / 5.6 * H / free, 1.3 / 5.6 / asp);
+  frameFit.want = { tan, lens: (H / 2 - mid) / (H / 2) };
+  if (!frameFit.ready) { Object.assign(frameFit, frameFit.want); frameFit.ready = true; }
+}
+function easeFit() {
+  if (!frameFit.want) return;
+  frameFit.tan += (frameFit.want.tan - frameFit.tan) * 0.15;
+  frameFit.lens += (frameFit.want.lens - frameFit.lens) * 0.15;
+}
 function camera() {
-  const asp = cv.clientWidth / Math.max(1, cv.clientHeight), tall = asp < 0.9;
-  const tgt = [0, tall ? -0.66 : -0.32, 0], cp = Math.cos(ui.pitch);
+  const tall = frameFit.tall;
+  const tgt = [0, tall ? -0.25 : -0.32, 0], cp = Math.cos(ui.pitch);
   const pos = [tgt[0] + ui.dist * cp * Math.sin(ui.yaw), tgt[1] + ui.dist * Math.sin(ui.pitch), tgt[2] + ui.dist * cp * Math.cos(ui.yaw)];
   const f = [tgt[0] - pos[0], tgt[1] - pos[1], tgt[2] - pos[2]], fl = Math.hypot(...f); f.forEach((x, i) => f[i] = x / fl);
   let r = [f[2], 0, -f[0]]; const rl = Math.hypot(...r); r = r.map(x => -x / rl);
   const u = [r[1] * f[2] - r[2] * f[1], r[2] * f[0] - r[0] * f[2], r[0] * f[1] - r[1] * f[0]];
-  return { pos, rot: new Float32Array([...r, ...u, ...f]), tan: Math.max(Math.tan(17 * Math.PI / 180), tall ? 0.25 / asp : 0) };
+  return { pos, rot: new Float32Array([...r, ...u, ...f]), tan: tall ? frameFit.tan : Math.tan(17 * Math.PI / 180), lens: tall ? frameFit.lens : 0 };
 }
 function pickGlass(cx, cy) {
   const C = camera(), rect = cv.getBoundingClientRect();
   const qx = (cx - rect.left - rect.width / 2) / rect.height * 2, qy = -(cy - rect.top - rect.height / 2) / rect.height * 2;
-  const d = [0, 1, 2].map(i => C.rot[i] * qx * C.tan + C.rot[3 + i] * qy * C.tan + C.rot[6 + i]);
+  const d = [0, 1, 2].map(i => C.rot[i] * qx * C.tan + C.rot[3 + i] * (qy - C.lens) * C.tan + C.rot[6 + i]);
   const dl = Math.hypot(...d); for (let i = 0; i < 3; i++) d[i] /= dl;
   const b = C.pos[0] * d[0] + C.pos[1] * d[1] + C.pos[2] * d[2], c = C.pos[0] ** 2 + C.pos[1] ** 2 + C.pos[2] ** 2 - 1, h = b * b - c;
   if (h < 0) return null;
@@ -1094,7 +1114,7 @@ function frame(now) {
   setU(sc, 'uJit', 'uniform1f', Math.random());
   setU(sc, 'uCam', 'uniform3fv', C.pos);
   setU(sc, 'uRot', 'uniformMatrix3fv', false, C.rot);
-  setU(sc, 'uTan', 'uniform1f', C.tan);
+  setU(sc, 'uTan', 'uniform1f', C.tan); setU(sc, 'uLens', 'uniform1f', C.lens);
   setU(sc, 'uRC', 'uniform3fv', s.c);
   setU(sc, 'uRU', 'uniform3fv', B.u); setU(sc, 'uRV', 'uniform3fv', B.v); setU(sc, 'uRN', 'uniform3fv', B.n);
   setU(sc, 'uRR', 'uniform1f', s.r0);
@@ -1183,6 +1203,8 @@ function frame(now) {
   $('pw').textContent = Math.round(120 * s.P) + ' W';
   if (frameNo % 2 === 0) drawSpectrum(SC.lines, s.ringVis + 0.35 * sheet + 0.6 * s.filVis);
   frameNo++;
+  if (frameNo % 30 === 1) measureFit();
+  easeFit();
   requestAnimationFrame(frame);
 }
 }
